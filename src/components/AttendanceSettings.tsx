@@ -76,10 +76,10 @@ export default function AttendanceSettings() {
 
       {/* Sunday rule */}
       <div className="space-y-2">
-        <span className="text-[11px] font-bold text-slate-500">إذا نقص الأسبوع عن الساعات المطلوبة</span>
+        <span className="text-[11px] font-bold text-slate-500">متى بينحسب يوم الأحد</span>
         {([
-          ['factory', 'نظام المعمل', 'بينخصم يوم الأحد (الراتب ÷ 30) + الساعات الناقصة (الراتب ÷ 225).'],
-          ['legal', 'حسب القانون', 'بتنخصم الساعات الناقصة بس. الأحد بينخصم إذا في غياب يوم كامل بدون عذر.'],
+          ['factory', 'نظام المعمل', 'الأحد (7.5 ساعة) بينحسب بس إذا الأسبوع وصل الساعات المطلوبة.'],
+          ['legal', 'حسب القانون', 'الأحد بينحسب دايماً، إلا إذا في غياب يوم كامل بدون عذر.'],
         ] as [SundayRule, string, string][]).map(([value, title, desc]) => (
           <label
             key={value}
@@ -103,9 +103,19 @@ export default function AttendanceSettings() {
             onChange={(e) => setForm({ ...form, weeklyHours: Number(e.target.value) || 45 })} className={inputCls} />
         </label>
         <label className="space-y-1">
-          <span className="text-[11px] font-bold text-slate-500">النظام الجديد يبدأ من شهر</span>
-          <input type="month" dir="ltr" value={form.startMonth}
-            onChange={(e) => e.target.value && setForm({ ...form, startMonth: e.target.value })} className={inputCls} />
+          <span className="text-[11px] font-bold text-slate-500">أول يوم بالتسجيل</span>
+          <input type="date" dir="ltr" value={form.startDate}
+            onChange={(e) => e.target.value && setForm({ ...form, startDate: e.target.value })} className={inputCls} />
+        </label>
+        <label className="space-y-1">
+          <span className="text-[11px] font-bold text-slate-500">نهاية الدوام عشية العطلة</span>
+          <input type="time" dir="ltr" value={form.halfDayEnd}
+            onChange={(e) => e.target.value && setForm({ ...form, halfDayEnd: e.target.value })} className={inputCls} />
+        </label>
+        <label className="space-y-1">
+          <span className="text-[11px] font-bold text-slate-500">ساعات يوم الأحد / العطلة</span>
+          <input type="number" min={0} max={12} step={0.25} dir="ltr" value={form.paidDayHours}
+            onChange={(e) => setForm({ ...form, paidDayHours: Math.max(0, Number(e.target.value)) })} className={inputCls} />
         </label>
         <label className="space-y-1">
           <span className="text-[11px] font-bold text-slate-500">خصم أكل المسائي إذا وصل (دقيقة)</span>
@@ -168,7 +178,7 @@ export default function AttendanceSettings() {
         })}
         <p className="text-[10px] text-slate-400 leading-relaxed">
           الأيام المعلَّمة إلزامية وبتنحسب من ساعات الأسبوع. السبت والأحد اختياريين: إذا سجّلت فيهم دوام، بيعوّضوا النقص أول، واللي فوق {form.weeklyHours} ساعة إضافي.
-          الاستراحة بتنخصم بس إذا وقعت جوا وقت الدخول والخروج.
+          الاستراحة بتنخصم بس إذا وقعت جوا وقت الدخول والخروج. استراحات الليل (22:00 و02:00) بتنخصم بس بالسهرات الطويلة.
         </p>
       </div>
 

@@ -1,4 +1,4 @@
-// Daily attendance (clock in / clock out) model.
+// Daily attendance (clock in / clock out) model, following the factory's monthly timesheet.
 
 export type AttendanceStatus = 'work' | 'absent' | 'leave' | 'sick';
 
@@ -11,7 +11,7 @@ export interface DayTemplate {
   /** Counts toward the weekly hours target (Mon–Fri at the factory). */
   scheduled: boolean;
   start: string; // HH:MM
-  end: string; // HH:MM
+  end: string; // HH:MM, work after this time is "evening"
   breaks: BreakSlot[];
 }
 
@@ -24,18 +24,22 @@ export interface WorkTemplate {
 }
 
 /**
- * factory: a week below the weekly target loses its Sunday (salary ÷ 30) plus the missing hours.
- * legal:   only the missing hours are deducted; Sunday is lost only after an unexcused full-day absence.
+ * factory: the Sunday (7.5 h) is paid only when the week reaches the weekly target.
+ * legal:   the Sunday is paid unless there was an unexcused full-day absence.
  */
 export type SundayRule = 'factory' | 'legal';
 
 export interface AttendanceConfig {
-  /** First month (YYYY-MM) calculated from daily attendance; earlier months keep the old exceptions. */
-  startMonth: string;
+  /** First recorded day; earlier days count nothing. */
+  startDate: string; // YYYY-MM-DD
   weeklyHours: number;
   sundayRule: SundayRule;
+  /** Paid hours for a Sunday, a public holiday or a paid leave day (salary ÷ 30 = 7.5 h of salary ÷ 225). */
+  paidDayHours: number;
   eveningMealThresholdMinutes: number;
   eveningMealMinutes: number;
+  /** Work ends at this time on the eve of a holiday (Oct 28 and the day before Ramazan / Kurban Bayramı). */
+  halfDayEnd: string;
   dailyLimitHours: number;
   templates: WorkTemplate[];
 }
@@ -45,24 +49,27 @@ export interface AttendanceRecord {
   date: string; // YYYY-MM-DD
   status: AttendanceStatus;
   clockIn?: string; // HH:MM
-  clockOut?: string; // HH:MM
+  clockOut?: string; // HH:MM (earlier than clockIn = next morning)
   /** Manual break override in minutes; when empty the template breaks inside the shift are deducted. */
   breakMinutes?: number;
-  eveningIn?: string;
-  eveningOut?: string;
   note?: string;
 }
+
+export type DayStatus = AttendanceStatus | 'off' | 'holiday' | 'before';
 
 export interface AttendanceDayResult {
   date: string;
   dayOfWeek: number;
   isHoliday: boolean;
+  /** Eve of a holiday: work until halfDayEnd, the afternoon is holiday. */
+  isHalfDay: boolean;
   holidayName?: string;
   scheduled: boolean;
+  /** Net hours of the normal (template) day. */
   scheduledHours: number;
   template: DayTemplate;
   record?: AttendanceRecord;
-  status: AttendanceStatus | 'off' | 'holiday';
+  status: DayStatus;
   /** No record: assumed to follow the template. */
   assumed: boolean;
   /** Day has not ended yet. */
@@ -70,14 +77,17 @@ export interface AttendanceDayResult {
   clockIn?: string;
   clockOut?: string;
   breakMinutes: number;
-  mainHours: number;
-  eveningGrossHours: number;
   eveningMealMinutes: number;
+  /** Net hours after the template end time. */
   eveningHours: number;
-  /** Hours that count toward the weekly target (work + evening + paid leave / holiday credit). */
-  creditedHours: number;
-  /** Hours worked on a public holiday, paid as an extra day's wage (Art. 47), outside the weekly target. */
-  holidayWorkedHours: number;
+  /** Net hours actually worked. */
+  workedHours: number;
+  /** Hours that count toward the weekly target without being worked (holiday, leave, sick, half-day afternoon). */
+  creditHours: number;
+  /** Paid without working: holiday / leave day. */
+  paidCreditHours: number;
+  /** Hours paid for this day itself (worked + paid credit); weekly extras are on the week. */
+  payHours: number;
   lateMinutes: number;
   earlyLeaveMinutes: number;
   overDailyLimit: boolean;
@@ -89,14 +99,19 @@ export interface AttendanceWeekResult {
   label: string;
   days: AttendanceDayResult[];
   targetHours: number;
-  totalHours: number;
-  eveningHours: number;
+  /** Worked + credited hours of the week (Sunday included). */
+  weekHours: number;
+  workedHours: number;
   overtimeHours: number;
+  /** Extra paid hours for overtime: overtime × (multiplier − 1). */
+  premiumHours: number;
   shortHours: number;
   absentDays: number;
-  holidayWorkedHours: number;
-  sundayDeducted: boolean;
-  /** Week not finished yet: no deductions are applied. */
+  sundayPaid: boolean;
+  /** Week finished without earning its Sunday. */
+  sundayLost: boolean;
+  sundayPayHours: number;
+  /** Week not finished yet: Sunday not decided. */
   pending: boolean;
   lateMinutes: number;
 }

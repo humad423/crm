@@ -1,4 +1,10 @@
-// Daily attendance engine. Pure functions with type-only imports, so the tests can run it directly in Node.
+// Daily attendance engine, modelled on the factory's monthly timesheet:
+//   pay = paid hours × (salary ÷ 225)
+//   paid hours = hours worked (net of breaks)
+//              + 7.5 h for a week's Sunday when the week reaches 45 h
+//              + 0.5 h extra for every hour above 45 in a week (overtime × 1.5)
+//              + 7.5 h for a public holiday on a workday (and for a paid leave day)
+// Pure functions with type-only imports, so the tests can run it directly in Node.
 import type {
   AttendanceConfig,
   AttendanceDayResult,
@@ -11,35 +17,40 @@ import type { Holiday } from '../types/salary';
 
 const EPS = 0.001;
 
-const factoryBreaks = [
-  { start: '09:30', end: '09:45' },
+const factoryBreaks = () => [
+  { start: '10:00', end: '10:15' },
   { start: '12:00', end: '13:00' },
-  { start: '15:30', end: '15:45' },
+  { start: '15:00', end: '15:15' },
+  // Night breaks, only reached on long evening shifts
+  { start: '22:00', end: '22:15' },
+  { start: '02:00', end: '02:15' },
 ];
 
-const weekday = (): DayTemplate => ({ scheduled: true, start: '07:30', end: '18:00', breaks: factoryBreaks.map((b) => ({ ...b })) });
+const weekday = (): DayTemplate => ({ scheduled: true, start: '07:30', end: '18:00', breaks: factoryBreaks() });
 
 export const DEFAULT_WORK_TEMPLATE: WorkTemplate = {
   id: 'default',
   effectiveFrom: '2000-01-01',
   label: 'دوام المعمل',
   days: [
-    { scheduled: false, start: '07:30', end: '18:00', breaks: factoryBreaks.map((b) => ({ ...b })) }, // Sunday
+    { scheduled: false, start: '07:30', end: '18:00', breaks: factoryBreaks() }, // Sunday
     weekday(),
     weekday(),
     weekday(),
     weekday(),
     weekday(),
-    { scheduled: false, start: '07:30', end: '17:00', breaks: factoryBreaks.map((b) => ({ ...b })) }, // Saturday (optional)
+    { scheduled: false, start: '07:30', end: '17:00', breaks: factoryBreaks() }, // Saturday (optional)
   ],
 };
 
 export const DEFAULT_ATTENDANCE_CONFIG: AttendanceConfig = {
-  startMonth: '2026-12',
+  startDate: '2026-09-01',
   weeklyHours: 45,
   sundayRule: 'factory',
+  paidDayHours: 7.5,
   eveningMealThresholdMinutes: 120,
   eveningMealMinutes: 30,
+  halfDayEnd: '12:30',
   dailyLimitHours: 11,
   templates: [DEFAULT_WORK_TEMPLATE],
 };
@@ -47,13 +58,10 @@ export const DEFAULT_ATTENDANCE_CONFIG: AttendanceConfig = {
 /** Fills missing fields of a stored config with the defaults. */
 export function normalizeAttendanceConfig(raw: Partial<AttendanceConfig> | null | undefined): AttendanceConfig {
   const c = { ...DEFAULT_ATTENDANCE_CONFIG, ...(raw || {}) };
-  const templates = Array.isArray(c.templates) && c.templates.length > 0 ? c.templates : [DEFAULT_WORK_TEMPLATE];
-  return {
-    ...c,
-    templates: templates
-      .filter((t) => t && Array.isArray(t.days) && t.days.length === 7)
-      .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom)),
-  };
+  const templates = (Array.isArray(c.templates) ? c.templates : [])
+    .filter((t) => t && Array.isArray(t.days) && t.days.length === 7)
+    .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+  return { ...c, templates: templates.length > 0 ? templates : [DEFAULT_WORK_TEMPLATE] };
 }
 
 // ── Date / time helpers ───────────────────────────────────────────────────────
@@ -88,7 +96,7 @@ export function mondayOf(s: string): string {
   return addDays(s, dow === 0 ? -6 : 1 - dow);
 }
 
-/** Interval in minutes; an end at or before the start is read as past midnight. */
+/** Interval in minutes; an end at or before the start is read as the next morning. */
 function span(start: number, end: number): [number, number] {
   return [start, end <= start ? end + 1440 : end];
 }
@@ -97,7 +105,39 @@ function overlap(a: [number, number], b: [number, number]): number {
   return Math.max(0, Math.min(a[1], b[1]) - Math.max(a[0], b[0]));
 }
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
+// Rounds away float noise while keeping exact eighths of an hour (premium hours can be x.125).
+const round2 = (n: number) => Math.round(n * 10000) / 10000;
+
+// ── Holidays ──────────────────────────────────────────────────────────────────
+
+export interface DayHoliday {
+  name: string;
+  halfDay: boolean;
+}
+
+/**
+ * Public holidays by date, plus the half-day eves: Oct 28 and the day before
+ * the first day of Ramazan and Kurban Bayramı (holiday from 13:00).
+ */
+export function buildHolidayMap(holidays: Holiday[]): Map<string, DayHoliday> {
+  const map = new Map<string, DayHoliday>();
+  const years = new Set<number>();
+  for (const h of holidays) {
+    map.set(h.date, { name: h.localName || h.name, halfDay: false });
+    years.add(Number(h.date.slice(0, 4)));
+  }
+  const addEve = (date: string, name: string) => {
+    if (!map.has(date)) map.set(date, { name, halfDay: true });
+  };
+  for (const y of years) addEve(`${y}-10-28`, 'Cumhuriyet Bayramı arifesi');
+  for (const h of holidays) {
+    const n = `${h.localName} ${h.name}`.toLowerCase();
+    const firstDay = /1\.\s*gün|first day/.test(n);
+    if (firstDay && /ramazan|fitr/.test(n)) addEve(addDays(h.date, -1), 'Ramazan Bayramı arifesi');
+    if (firstDay && /kurban|adha/.test(n)) addEve(addDays(h.date, -1), 'Kurban Bayramı arifesi');
+  }
+  return map;
+}
 
 // ── Template ──────────────────────────────────────────────────────────────────
 
@@ -135,21 +175,26 @@ export function computeDay(
   date: string,
   config: AttendanceConfig,
   record: AttendanceRecord | undefined,
-  holidays: Holiday[],
+  holidays: Map<string, DayHoliday>,
   today: string
 ): AttendanceDayResult {
   const dayOfWeek = fromDateStr(date).getDay();
-  const template = templateForDate(config, date).days[dayOfWeek];
-  const holiday = holidays.find((h) => h.date === date);
-  const isHoliday = !!holiday;
-  const scheduled = template.scheduled;
-  const scheduledHours = scheduled ? templateNetHours(template) : 0;
+  const normal = templateForDate(config, date).days[dayOfWeek];
+  const hol = holidays.get(date);
+  const isHoliday = !!hol && !hol.halfDay;
+  const isHalfDay = !!hol && hol.halfDay && normal.scheduled;
+  const scheduled = normal.scheduled;
+  const scheduledHours = scheduled ? templateNetHours(normal) : 0;
+  // On a holiday eve the shift ends at halfDayEnd and no breaks are deducted.
+  const template: DayTemplate = isHalfDay ? { ...normal, end: config.halfDayEnd, breaks: [] } : normal;
+  const halfDayHours = isHalfDay ? templateNetHours(template) : 0;
 
   const base: AttendanceDayResult = {
     date,
     dayOfWeek,
     isHoliday,
-    holidayName: holiday ? holiday.localName || holiday.name : undefined,
+    isHalfDay,
+    holidayName: hol?.name,
     scheduled,
     scheduledHours,
     template,
@@ -158,99 +203,101 @@ export function computeDay(
     assumed: false,
     future: false,
     breakMinutes: 0,
-    mainHours: 0,
-    eveningGrossHours: 0,
     eveningMealMinutes: 0,
     eveningHours: 0,
-    creditedHours: 0,
-    holidayWorkedHours: 0,
+    workedHours: 0,
+    creditHours: 0,
+    paidCreditHours: 0,
+    payHours: 0,
     lateMinutes: 0,
     earlyLeaveMinutes: 0,
     overDailyLimit: false,
   };
 
-  // Paid leave and sick leave count as worked scheduled hours.
+  if (date < config.startDate) return { ...base, status: 'before' };
+
+  // A public holiday on a workday is paid as a day and counts as worked toward the week.
+  const holidayCredit = isHoliday && scheduled;
+  const holidayBase: AttendanceDayResult = holidayCredit
+    ? { ...base, status: 'holiday', creditHours: scheduledHours, paidCreditHours: config.paidDayHours, payHours: config.paidDayHours }
+    : { ...base, status: isHoliday ? 'holiday' : 'off' };
+  // The afternoon of a holiday eve counts toward the week (unpaid, as on the factory sheet).
+  const halfDayCredit = isHalfDay ? Math.max(0, scheduledHours - halfDayHours) : 0;
+
   if (record && (record.status === 'leave' || record.status === 'sick')) {
-    return { ...base, status: isHoliday ? 'holiday' : record.status, creditedHours: scheduledHours };
+    if (holidayCredit) return holidayBase;
+    const paid = record.status === 'leave' && scheduled ? config.paidDayHours : 0;
+    return { ...base, status: record.status, creditHours: scheduledHours, paidCreditHours: paid, payHours: paid };
   }
   if (record && record.status === 'absent') {
-    if (isHoliday) return { ...base, status: 'holiday', creditedHours: scheduledHours };
-    return { ...base, status: 'absent' };
+    if (holidayCredit) return holidayBase;
+    return { ...base, status: scheduled ? 'absent' : 'off', creditHours: halfDayCredit };
   }
 
   // No record: a scheduled past day follows the template, anything else is off / not yet happened.
   let effective: AttendanceRecord | undefined = record;
   let assumed = false;
   if (!effective) {
-    if (date >= today) {
-      return { ...base, status: isHoliday ? 'holiday' : 'off', future: true };
-    }
-    if (isHoliday) return { ...base, status: 'holiday', creditedHours: scheduledHours };
-    if (!scheduled) return base;
+    if (date >= today) return { ...holidayBase, future: true, payHours: 0, paidCreditHours: 0, creditHours: 0 };
+    if (isHoliday || !scheduled) return holidayBase;
     effective = { id: '', date, status: 'work' };
     assumed = true;
   }
 
-  // Worked day
-  // Missing clock times follow the template, except an evening-only entry on a day off.
-  const hasMainTimes = !!(effective.clockIn || effective.clockOut);
-  const useTemplateShift = hasMainTimes || scheduled || !(effective.eveningIn || effective.eveningOut);
-  const clockIn = effective.clockIn || (useTemplateShift ? template.start : undefined);
-  const clockOut = effective.clockOut || (useTemplateShift ? template.end : undefined);
+  // Worked day: one clock-in / clock-out span; missing times follow the template.
+  const clockIn = effective.clockIn || template.start;
+  const clockOut = effective.clockOut || template.end;
   const inMin = timeToMinutes(clockIn);
   const outMin = timeToMinutes(clockOut);
-
-  let mainMinutes = 0;
+  let workedMinutes = 0;
   let breakMinutes = 0;
-  if (inMin !== undefined && outMin !== undefined) {
-    const [a, b] = span(inMin, outMin);
-    breakMinutes = effective.breakMinutes !== undefined && effective.breakMinutes !== null
-      ? effective.breakMinutes
-      : breakMinutesInside(template, inMin, outMin);
-    mainMinutes = Math.max(0, b - a - breakMinutes);
-  }
-
   let eveningGross = 0;
   let meal = 0;
-  const evIn = timeToMinutes(effective.eveningIn);
-  const evOut = timeToMinutes(effective.eveningOut);
-  if (evIn !== undefined && evOut !== undefined) {
-    const [a, b] = span(evIn, evOut);
-    eveningGross = b - a;
-    if (eveningGross >= config.eveningMealThresholdMinutes) meal = config.eveningMealMinutes;
+  if (inMin !== undefined && outMin !== undefined) {
+    const shift = span(inMin, outMin);
+    breakMinutes =
+      effective.breakMinutes !== undefined && effective.breakMinutes !== null
+        ? effective.breakMinutes
+        : breakMinutesInside(template, inMin, outMin);
+    const tEnd = timeToMinutes(template.end);
+    if (tEnd !== undefined) {
+      // Evening = time after the normal end of the day (also on the next morning after midnight).
+      const eveningStart = tEnd < inMin - 360 ? tEnd + 1440 : tEnd;
+      eveningGross = overlap(shift, [eveningStart, shift[1] + 1440]);
+      if (eveningGross > 0 && eveningGross >= config.eveningMealThresholdMinutes) meal = config.eveningMealMinutes;
+    }
+    workedMinutes = Math.max(0, shift[1] - shift[0] - breakMinutes - meal);
   }
-  const eveningMinutes = Math.max(0, eveningGross - meal);
 
-  const workedHours = (mainMinutes + eveningMinutes) / 60;
+  const workedHours = round2(workedMinutes / 60);
   const tStart = timeToMinutes(template.start);
-  const tEnd = timeToMinutes(template.end);
+  const tEndMin = timeToMinutes(template.end);
   const lateMinutes = scheduled && inMin !== undefined && tStart !== undefined ? Math.max(0, inMin - tStart) : 0;
   const earlyLeaveMinutes =
-    scheduled && outMin !== undefined && tEnd !== undefined && inMin !== undefined && outMin > inMin
-      ? Math.max(0, tEnd - outMin)
+    scheduled && inMin !== undefined && outMin !== undefined && tEndMin !== undefined && outMin > inMin
+      ? Math.max(0, tEndMin - outMin)
       : 0;
 
-  const result: AttendanceDayResult = {
+  const worked: AttendanceDayResult = {
     ...base,
     status: 'work',
     assumed,
     clockIn,
     clockOut,
     breakMinutes,
-    mainHours: round2(mainMinutes / 60),
-    eveningGrossHours: round2(eveningGross / 60),
     eveningMealMinutes: meal,
-    eveningHours: round2(eveningMinutes / 60),
+    eveningHours: round2(Math.max(0, eveningGross - meal) / 60),
+    workedHours,
     lateMinutes,
     earlyLeaveMinutes,
     overDailyLimit: workedHours > config.dailyLimitHours + EPS,
   };
 
-  if (isHoliday) {
-    // Holiday: the scheduled day is paid anyway; hours actually worked earn an extra day's wage (Art. 47).
-    return { ...result, creditedHours: scheduledHours, holidayWorkedHours: round2(workedHours) };
+  if (holidayCredit) {
+    // Worked on a public holiday: the day's pay plus the hours worked (Art. 47).
+    return { ...worked, creditHours: scheduledHours, paidCreditHours: config.paidDayHours, payHours: round2(config.paidDayHours + workedHours), workedHours };
   }
-  return { ...result, creditedHours: round2(workedHours) };
+  return { ...worked, creditHours: halfDayCredit, payHours: workedHours };
 }
 
 // ── Week ──────────────────────────────────────────────────────────────────────
@@ -259,8 +306,9 @@ export function computeWeek(
   monday: string,
   config: AttendanceConfig,
   records: Map<string, AttendanceRecord>,
-  holidays: Holiday[],
-  today: string
+  holidays: Map<string, DayHoliday>,
+  today: string,
+  overtimeMultiplier = 1.5
 ): AttendanceWeekResult {
   const days: AttendanceDayResult[] = [];
   for (let i = 0; i < 7; i++) {
@@ -268,20 +316,21 @@ export function computeWeek(
     days.push(computeDay(date, config, records.get(date), holidays, today));
   }
   const sunday = addDays(monday, 6);
-  const sum = (f: (d: AttendanceDayResult) => number) => days.reduce((s, d) => s + f(d), 0);
+  const sum = (f: (d: AttendanceDayResult) => number) => round2(days.reduce((s, d) => s + f(d), 0));
 
   const targetHours = config.weeklyHours;
-  const totalHours = round2(sum((d) => d.creditedHours));
+  // Hours worked on a public holiday are paid with the holiday, not counted again toward the week.
+  const workedHours = sum((d) => (d.isHoliday ? 0 : d.workedHours));
+  const weekHours = round2(workedHours + sum((d) => d.creditHours));
   const pending = today < sunday;
   const absentDays = days.filter((d) => d.status === 'absent').length;
-  const overtimeHours = round2(Math.max(0, totalHours - targetHours));
-  const rawShort = round2(Math.max(0, targetHours - totalHours));
-  const shortHours = pending ? 0 : rawShort;
+  const overtimeHours = round2(Math.max(0, weekHours - targetHours));
+  const shortHours = round2(Math.max(0, targetHours - weekHours));
 
-  let sundayDeducted = false;
-  if (!pending) {
-    sundayDeducted = config.sundayRule === 'factory' ? rawShort > EPS : absentDays > 0;
-  }
+  const sundayEarned = config.sundayRule === 'factory' ? weekHours + EPS >= targetHours : absentDays === 0;
+  // The Sunday is decided once the week is over; a week that starts before the first recorded day earns it only by hours.
+  const sundayPaid = !pending && sundayEarned && sunday >= config.startDate;
+  const sundayLost = !pending && !sundayPaid && sunday >= config.startDate;
 
   const m = fromDateStr(monday);
   const s = fromDateStr(sunday);
@@ -291,54 +340,56 @@ export function computeWeek(
     label: `${m.getDate()}/${m.getMonth() + 1} - ${s.getDate()}/${s.getMonth() + 1}`,
     days,
     targetHours,
-    totalHours,
-    eveningHours: round2(sum((d) => d.eveningHours)),
+    weekHours,
+    workedHours,
     overtimeHours,
-    shortHours,
+    premiumHours: round2(overtimeHours * (overtimeMultiplier - 1)),
+    shortHours: pending ? 0 : shortHours,
     absentDays,
-    holidayWorkedHours: round2(sum((d) => d.holidayWorkedHours)),
-    sundayDeducted,
+    sundayPaid,
+    sundayLost,
+    sundayPayHours: sundayPaid ? config.paidDayHours : 0,
     pending,
-    lateMinutes: sum((d) => d.lateMinutes),
+    lateMinutes: days.reduce((t, d) => t + d.lateMinutes, 0),
   };
 }
 
-/** Mondays of the weeks whose Sunday falls in the month: a week belongs to the month of its Sunday. */
+/** Mondays of every week that has at least one day in the month. */
 export function weekMondaysForMonth(year: number, month: number): string[] {
+  const first = toDateStr(new Date(year, month, 1));
+  const last = toDateStr(new Date(year, month + 1, 0));
   const result: string[] = [];
-  const last = new Date(year, month + 1, 0).getDate();
-  for (let d = 1; d <= last; d++) {
-    const date = new Date(year, month, d);
-    if (date.getDay() === 0) result.push(addDays(toDateStr(date), -6));
-  }
+  for (let m = mondayOf(first); m <= last; m = addDays(m, 7)) result.push(m);
   return result;
 }
 
-export function isAttendanceMonth(config: AttendanceConfig, year: number, month: number): boolean {
-  return `${year}-${String(month + 1).padStart(2, '0')}` >= config.startMonth;
-}
-
-/** A date uses daily attendance when the Sunday of its week falls in or after the start month. */
+/** A date uses daily attendance once recording has started. */
 export function isAttendanceDate(config: AttendanceConfig, date: string): boolean {
-  return addDays(mondayOf(date), 6).slice(0, 7) >= config.startMonth;
+  return date >= config.startDate;
 }
 
 // ── Month ─────────────────────────────────────────────────────────────────────
 
 export interface AttendanceMonthResult {
+  /** Weeks touching the month; days outside the month are shown but not paid here. */
   weeks: AttendanceWeekResult[];
+  monthPrefix: string; // YYYY-MM
   dailyWage: number;
   hourlyWage: number;
-  sundaysDeducted: number;
-  sundayDeduction: number;
-  shortHours: number;
-  shortDeduction: number;
-  overtimeHours: number;
-  overtimePay: number;
-  holidayWorkedHours: number;
-  holidayWorkedPay: number;
-  absentDays: number;
+  /** Total paid hours of the month — the factory sheet's bottom line. */
+  payHours: number;
+  pay: number;
+  workedHours: number;
   eveningHours: number;
+  holidayPayHours: number;
+  leavePayHours: number;
+  sundaysPaid: number;
+  sundayPayHours: number;
+  sundaysLost: number;
+  overtimeHours: number;
+  premiumHours: number;
+  shortHours: number;
+  absentDays: number;
   pendingWeeks: number;
 }
 
@@ -352,30 +403,44 @@ export function calculateAttendanceMonth(
   overtimeMultiplier: number,
   today: string
 ): AttendanceMonthResult {
-  const map = new Map(records.map((r) => [r.date, r]));
-  const weeks = weekMondaysForMonth(year, month).map((m) => computeWeek(m, config, map, holidays, today));
-  const dailyWage = baseSalary / 30;
+  const monthPrefix = `${year}-${String(month + 1).padStart(2, '0')}`;
+  const recordMap = new Map(records.map((r) => [r.date, r]));
+  const holidayMap = buildHolidayMap(holidays);
+  const weeks = weekMondaysForMonth(year, month).map((m) =>
+    computeWeek(m, config, recordMap, holidayMap, today, overtimeMultiplier)
+  );
   const hourlyWage = baseSalary / 225;
 
-  const sundaysDeducted = weeks.filter((w) => w.sundayDeducted).length;
-  const shortHours = round2(weeks.reduce((s, w) => s + w.shortHours, 0));
-  const overtimeHours = round2(weeks.reduce((s, w) => s + w.overtimeHours, 0));
-  const holidayWorkedHours = round2(weeks.reduce((s, w) => s + w.holidayWorkedHours, 0));
+  const inMonth = (date: string) => date.startsWith(monthPrefix);
+  const monthDays = weeks.flatMap((w) => w.days).filter((d) => inMonth(d.date));
+  // Weekly extras (Sunday, overtime premium) belong to the month of the week's Sunday.
+  const ownWeeks = weeks.filter((w) => inMonth(w.sunday));
+
+  const daySum = (f: (d: AttendanceDayResult) => number) => round2(monthDays.reduce((s, d) => s + f(d), 0));
+  const weekSum = (f: (w: AttendanceWeekResult) => number) => round2(ownWeeks.reduce((s, w) => s + f(w), 0));
+
+  const sundayPayHours = weekSum((w) => w.sundayPayHours);
+  const premiumHours = weekSum((w) => w.premiumHours);
+  const payHours = round2(daySum((d) => d.payHours) + sundayPayHours + premiumHours);
 
   return {
     weeks,
-    dailyWage,
+    monthPrefix,
+    dailyWage: baseSalary / 30,
     hourlyWage,
-    sundaysDeducted,
-    sundayDeduction: sundaysDeducted * dailyWage,
-    shortHours,
-    shortDeduction: shortHours * hourlyWage,
-    overtimeHours,
-    overtimePay: overtimeHours * hourlyWage * overtimeMultiplier,
-    holidayWorkedHours,
-    holidayWorkedPay: holidayWorkedHours * hourlyWage,
-    absentDays: weeks.reduce((s, w) => s + (w.pending ? 0 : w.absentDays), 0),
-    eveningHours: round2(weeks.reduce((s, w) => s + w.eveningHours, 0)),
-    pendingWeeks: weeks.filter((w) => w.pending).length,
+    payHours,
+    pay: payHours * hourlyWage,
+    workedHours: daySum((d) => d.workedHours),
+    eveningHours: daySum((d) => d.eveningHours),
+    holidayPayHours: daySum((d) => (d.status === 'holiday' || d.isHoliday ? d.paidCreditHours : 0)),
+    leavePayHours: daySum((d) => (d.status === 'leave' ? d.paidCreditHours : 0)),
+    sundaysPaid: ownWeeks.filter((w) => w.sundayPaid).length,
+    sundayPayHours,
+    sundaysLost: ownWeeks.filter((w) => w.sundayLost).length,
+    overtimeHours: weekSum((w) => w.overtimeHours),
+    premiumHours,
+    shortHours: weekSum((w) => (w.sunday >= config.startDate ? w.shortHours : 0)),
+    absentDays: monthDays.filter((d) => d.status === 'absent').length,
+    pendingWeeks: ownWeeks.filter((w) => w.pending).length,
   };
 }

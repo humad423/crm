@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Personal data scripts, run by hand in the Supabase SQL editor
+*.local.sql

@@ -1,6 +1,6 @@
 import React from 'react';
 import { useSalary } from '../context/SalaryContext';
-import { Wallet, ArrowDownCircle, ArrowUpCircle, Coins, Clock, Calendar } from 'lucide-react';
+import { ArrowDownCircle, ArrowUpCircle, Coins, Clock, Calendar } from 'lucide-react';
 
 export default function MetricCards() {
   const { calculationResult, cumulativeBalance, cumulativeTotalEarned, cumulativeTotalPaid } = useSalary();
@@ -13,10 +13,9 @@ export default function MetricCards() {
     }).format(val);
   };
 
-  const totalDeductions = calculationResult.totalAbsenceDeduction + calculationResult.totalDelayDeduction;
-  const totalOvertimeHours = calculationResult.overtime1xHours + calculationResult.overtime1_5xHours + calculationResult.overtime2xHours;
+  const formatCurrency2 = (val: number) =>
+    new Intl.NumberFormat('en-US', { style: 'currency', currency: 'TRY', maximumFractionDigits: 2 }).format(val);
 
-  const att = calculationResult.mode === 'attendance' ? calculationResult.attendance : undefined;
   const isCustomSalary = calculationResult.customMonthSalary !== undefined;
   const remaining = cumulativeBalance;
   
@@ -37,65 +36,62 @@ export default function MetricCards() {
     remainingValueColor = 'text-rose-650 dark:text-rose-405';
   }
 
+  const att = calculationResult.attendance;
+  const hourly = calculationResult.regularHourlyWage;
+  const lost = calculationResult.totalAbsenceDeduction + calculationResult.totalDelayDeduction;
+  const hrs = (h: number) => (Math.round(h * 1000) / 1000).toString();
+
   const metrics = [
     {
-      title: 'الراتب الأساسي الصافي',
-      value: formatCurrency(calculationResult.baseSalary),
-      description: isCustomSalary ? 'تم تخصيصه لهذا الشهر فقط' : 'الراتب الافتراضي العام',
-      icon: Wallet,
+      title: 'ساعات الشهر',
+      value: `${hrs(att?.payHours ?? 0)} ساعة`,
+      description: `الساعة ${formatCurrency2(hourly)} (الراتب ${formatCurrency(calculationResult.baseSalary)} ÷ 225)`,
+      icon: Clock,
       colorClass: 'from-blue-500/10 to-indigo-500/10 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-900/30',
       gradient: 'from-blue-500 to-indigo-600',
       highlightBadge: isCustomSalary ? 'راتب مخصص' : null,
+      detailBreakdown: att ? (
+        <div className="text-xs mt-1 text-blue-500/80 font-medium">
+          شغل {hrs(att.workedHours)} + أحد {hrs(att.sundayPayHours)} + إضافي {hrs(att.premiumHours)} + عطل {hrs(att.holidayPayHours + att.leavePayHours)}
+        </div>
+      ) : null,
     },
     {
-      title: 'إجمالي الخصومات',
-      value: formatCurrency(totalDeductions),
-      description: att
-        ? `${att.sundaysDeducted} أحد مخصوم | ${att.shortHours} ساعة ناقصة`
-        : `${calculationResult.totalAbsenceDays} غياب | ${calculationResult.totalDelayHours} ساعة تأخير`,
+      title: 'اللي راح عليك',
+      value: formatCurrency(lost),
+      description: `${calculationResult.totalAbsenceDays} أحد راح | ${hrs(calculationResult.totalDelayHours)} ساعة ناقصة`,
       icon: ArrowDownCircle,
       colorClass: 'from-rose-500/10 to-red-500/10 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/30',
       gradient: 'from-rose-500 to-red-600',
       detailBreakdown: (
         <div className="text-xs mt-1 text-rose-500/80 font-medium">
-          {att ? 'الأحد' : 'غياب'}: {formatCurrency(calculationResult.totalAbsenceDeduction)} / {att ? 'نقص' : 'تأخير'}: {formatCurrency(calculationResult.totalDelayDeduction)}
+          الأحد: {formatCurrency(calculationResult.totalAbsenceDeduction)} / النقص: {formatCurrency(calculationResult.totalDelayDeduction)}
         </div>
-      )
+      ),
     },
     {
-      title: 'مستحقات الإضافي',
+      title: 'الإضافي',
       value: formatCurrency(calculationResult.totalOvertimePay),
-      description: att
-        ? `${att.overtimeHours.toFixed(1)} ساعة فوق ${calculationResult.weeklyBreakdowns[0]?.expectedHours ?? 45} | مسائي ${att.eveningHours.toFixed(1)}س`
-        : `${totalOvertimeHours.toFixed(1)} ساعة عمل إضافية`,
+      description: `${hrs(calculationResult.overtime1_5xHours)} ساعة فوق الأسبوع × 1.5`,
       icon: ArrowUpCircle,
       colorClass: 'from-emerald-500/10 to-teal-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900/30',
       gradient: 'from-emerald-500 to-teal-600',
-      detailBreakdown: (
-        att ? (
-        <div className="text-xs mt-1 text-emerald-500/80 font-medium flex gap-2">
-          <span>1.5x: {att.overtimeHours.toFixed(1)}س</span>
-          {att.holidayWorkedHours > 0 && <span>عطلة رسمية: {att.holidayWorkedHours.toFixed(1)}س</span>}
-        </div>
-        ) :
-        <div className="text-xs mt-1 text-emerald-500/80 font-medium flex gap-2">
-          <span>1x: {calculationResult.overtime1xHours.toFixed(1)}س</span>
-          <span>1.5x: {calculationResult.overtime1_5xHours.toFixed(1)}س</span>
-          <span>2x: {calculationResult.overtime2xHours.toFixed(1)}س</span>
-        </div>
-      )
+      detailBreakdown: att ? (
+        <div className="text-xs mt-1 text-emerald-500/80 font-medium">مسائي هالشهر: {hrs(att.eveningHours)} ساعة</div>
+      ) : null,
     },
     {
-      title: 'صافي الراتب المستحق',
+      title: 'المستحق عن الشهر',
       value: formatCurrency(calculationResult.netSalary),
-      description: calculationResult.isCurrentMonth
-        ? `المستحق عن الأيام المنتهية (${calculationResult.completedDays ?? 0} يوم)`
-        : calculationResult.isFutureMonth
+      description: calculationResult.isFutureMonth
         ? 'الشهر لم يبدأ بعد'
-        : 'الراتب النهائي بعد المقاصة والخصومات',
+        : calculationResult.isCurrentMonth
+        ? 'لحد مبارح (الأيام اللي خلصت)'
+        : 'ساعات الشهر × أجرة الساعة',
       icon: Coins,
       colorClass: 'from-indigo-500/10 to-purple-500/10 text-indigo-650 dark:text-indigo-400 border-indigo-200 dark:border-indigo-900/30',
       gradient: 'from-indigo-500 to-purple-650',
+      detailBreakdown: null,
     },
     {
       title: remainingTitle,
@@ -106,6 +102,7 @@ export default function MetricCards() {
       gradient: remainingGradient,
       highlight: remaining !== 0,
       valueColor: remainingValueColor,
+      detailBreakdown: null,
     },
   ];
 

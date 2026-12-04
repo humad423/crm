@@ -10,15 +10,13 @@ create table if not exists public.attendance_days (
   clock_in time,
   clock_out time,
   break_minutes integer check (break_minutes is null or (break_minutes >= 0 and break_minutes <= 600)),
-  evening_in time,
-  evening_out time,
   note text not null default '',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint attendance_days_user_date_key unique (user_id, date)
 );
 
--- Weekly template, rule choice and evening meal deduction, kept as one JSON document per user.
+-- Weekly template, start date, Sunday rule and evening meal deduction, kept as one JSON document per user.
 create table if not exists public.attendance_config (
   user_id uuid primary key default auth.uid() references auth.users(id) on delete cascade,
   config jsonb not null default '{}'::jsonb,
@@ -28,11 +26,13 @@ create table if not exists public.attendance_config (
 alter table public.attendance_days enable row level security;
 alter table public.attendance_config enable row level security;
 
+drop policy if exists "Owners manage their attendance days" on public.attendance_days;
 create policy "Owners manage their attendance days" on public.attendance_days
   for all to authenticated
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);
 
+drop policy if exists "Owners manage their attendance config" on public.attendance_config;
 create policy "Owners manage their attendance config" on public.attendance_config
   for all to authenticated
   using ((select auth.uid()) = user_id)

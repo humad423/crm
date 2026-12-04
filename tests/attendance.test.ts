@@ -1,148 +1,159 @@
 // Run with: npm test   (Node's built-in test runner with type stripping)
+// The September and October 2026 cases replay the factory's own timesheets.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_ATTENDANCE_CONFIG,
   DEFAULT_WORK_TEMPLATE,
+  buildHolidayMap,
   calculateAttendanceMonth,
   computeDay,
   computeWeek,
-  isAttendanceMonth,
   templateNetHours,
   weekMondaysForMonth,
 } from '../src/utils/attendanceCalculator.ts';
 import type { AttendanceConfig, AttendanceRecord } from '../src/types/attendance.ts';
 import type { Holiday } from '../src/types/salary.ts';
 
-const MON = '2026-12-07'; // week Mon 7 – Sun 13 December 2026
-const AFTER = '2026-12-14';
-const factory: AttendanceConfig = DEFAULT_ATTENDANCE_CONFIG;
+const cfg: AttendanceConfig = DEFAULT_ATTENDANCE_CONFIG;
 const legal: AttendanceConfig = { ...DEFAULT_ATTENDANCE_CONFIG, sundayRule: 'legal' };
+const HOLIDAYS_2026: Holiday[] = [
+  { date: '2026-08-30', name: 'Victory Day', localName: 'Zafer Bayramı' },
+  { date: '2026-10-29', name: 'Republic Day', localName: 'Cumhuriyet Bayramı' },
+  { date: '2027-03-10', name: 'Eid al-Fitr First Day', localName: 'Ramazan Bayramı 1. Gün' },
+];
+const holidayMap = buildHolidayMap(HOLIDAYS_2026);
+const LATER = '2027-01-15';
 
-const rec = (date: string, r: Partial<AttendanceRecord>): AttendanceRecord => ({ id: date, date, status: 'work', ...r });
-const week = (records: AttendanceRecord[], config = factory, holidays: Holiday[] = [], today = AFTER) =>
-  computeWeek(MON, config, new Map(records.map((r) => [r.date, r])), holidays, today);
+const work = (date: string, clockIn: string, clockOut: string): AttendanceRecord => ({ id: date, date, status: 'work', clockIn, clockOut });
+const day = (r: AttendanceRecord) => computeDay(r.date, cfg, r, holidayMap, LATER);
+
+// Factory timesheet, September 2026 (weekends not worked unless listed)
+const SEPTEMBER: AttendanceRecord[] = [
+  work('2026-09-01', '07:30', '18:00'), work('2026-09-02', '08:00', '18:30'), work('2026-09-03', '07:30', '18:00'),
+  work('2026-09-04', '07:30', '21:30'), work('2026-09-07', '07:30', '18:00'), work('2026-09-08', '10:00', '18:00'),
+  work('2026-09-09', '08:00', '18:00'), work('2026-09-10', '07:30', '18:00'), work('2026-09-11', '07:30', '18:00'),
+  work('2026-09-14', '10:00', '18:00'), work('2026-09-15', '07:30', '18:00'), work('2026-09-16', '07:30', '18:00'),
+  work('2026-09-17', '08:00', '18:00'), work('2026-09-18', '14:00', '00:00'), work('2026-09-19', '08:30', '21:00'),
+  work('2026-09-21', '07:30', '18:00'), work('2026-09-22', '09:30', '04:00'), work('2026-09-23', '07:30', '18:00'),
+  work('2026-09-24', '07:30', '18:00'), work('2026-09-25', '07:30', '18:00'), work('2026-09-26', '12:00', '19:00'),
+  work('2026-09-28', '11:00', '19:00'), work('2026-09-29', '09:30', '18:00'), work('2026-09-30', '07:30', '19:00'),
+];
+
+// Factory timesheet, October 2026 (Oct 1 not visible on the photo: a normal day)
+const OCTOBER: AttendanceRecord[] = [
+  work('2026-10-02', '08:00', '18:00'), work('2026-10-05', '08:30', '18:00'), work('2026-10-06', '12:00', '18:30'),
+  work('2026-10-07', '08:00', '18:00'), work('2026-10-08', '08:00', '18:00'), work('2026-10-09', '08:00', '18:00'),
+  work('2026-10-12', '07:30', '18:00'), work('2026-10-13', '08:00', '18:00'), work('2026-10-14', '08:00', '18:00'),
+  work('2026-10-15', '10:30', '18:00'), work('2026-10-16', '08:30', '18:00'), work('2026-10-17', '10:00', '17:00'),
+  work('2026-10-19', '10:30', '18:00'), work('2026-10-20', '07:30', '18:00'), work('2026-10-21', '10:00', '18:00'),
+  work('2026-10-22', '07:30', '18:00'), work('2026-10-23', '08:30', '18:00'), work('2026-10-26', '09:00', '18:00'),
+  work('2026-10-27', '08:00', '18:00'), work('2026-10-28', '07:30', '12:30'), work('2026-10-30', '07:30', '18:00'),
+];
 
 test('template: weekday 07:30–18:00 is 9 net hours, Saturday until 17:00 is 8', () => {
   assert.equal(templateNetHours(DEFAULT_WORK_TEMPLATE.days[1]), 9);
   assert.equal(templateNetHours(DEFAULT_WORK_TEMPLATE.days[6]), 8);
 });
 
-test('a normal week without records is 45 hours, nothing deducted', () => {
-  const w = week([]);
-  assert.equal(w.totalHours, 45);
-  assert.equal(w.shortHours, 0);
-  assert.equal(w.overtimeHours, 0);
-  assert.equal(w.sundayDeducted, false);
+test('daily hours match the factory sheet', () => {
+  const expected: [AttendanceRecord, number][] = [
+    [work('2026-09-02', '08:00', '18:30'), 9],
+    [work('2026-09-04', '07:30', '21:30'), 12], // evening 3.5 h − 30 min meal
+    [work('2026-09-08', '10:00', '18:00'), 6.5],
+    [work('2026-09-18', '14:00', '00:00'), 9], // until midnight
+    [work('2026-09-19', '08:30', '21:00'), 10.5], // Saturday with evening
+    [work('2026-09-22', '09:30', '04:00'), 16], // until 4 in the morning
+    [work('2026-09-28', '11:00', '19:00'), 6.75],
+    [work('2026-09-29', '09:30', '18:00'), 7],
+    [work('2026-09-30', '07:30', '19:00'), 10], // 1 h evening, no meal deduction
+    [work('2026-10-05', '08:30', '18:00'), 8],
+    [work('2026-10-26', '09:00', '18:00'), 7.5],
+    [work('2026-10-28', '07:30', '12:30'), 5], // holiday eve, no breaks
+  ];
+  for (const [r, hours] of expected) assert.equal(day(r).workedHours, hours, r.date);
+});
+
+test('September: paid hours replay the factory sheet (239.75 there, see 26.09)', () => {
+  const m = calculateAttendanceMonth(2026, 8, cfg, SEPTEMBER, HOLIDAYS_2026, 70000, 1.5, LATER);
+  // Sundays 6 and 13 lost (39 h and 42 h), 20 and 27 paid.
+  assert.equal(m.sundaysPaid, 2);
+  assert.equal(m.sundaysLost, 2);
+  // Saturday 19.09 on the sheet: 14.25 = 10.5 worked + (52.5 − 45) × 0.5
+  const w3 = m.weeks.find((w) => w.monday === '2026-09-14')!;
+  assert.equal(w3.weekHours, 52.5);
+  assert.equal(w3.premiumHours, 3.75);
+  // The only difference from the sheet: Saturday 26.09 (12:00–19:00) is 5.25 h here, the sheet implies 5.5.
+  assert.equal(m.payHours, 239.375);
+  assert.equal(Math.round(m.pay), Math.round(239.375 * 70000 / 225));
+});
+
+test('October: holiday paid 7.5 h, eve worked 5 h; Sunday 18 earned by Saturday', () => {
+  const m = calculateAttendanceMonth(2026, 9, cfg, OCTOBER, HOLIDAYS_2026, 70000, 1.5, LATER);
+  const hol = m.weeks.flatMap((w) => w.days).find((d) => d.date === '2026-10-29')!;
+  assert.equal(hol.status, 'holiday');
+  assert.equal(hol.payHours, 7.5);
+  const w = m.weeks.find((x) => x.monday === '2026-10-12')!;
+  assert.equal(w.sundayPaid, true);
+  assert.equal(m.sundaysPaid, 1);
+  // Sheet: 188.25. The factory deducted only 1 h of breaks for late arrivals in October (2.125 h difference).
+  assert.equal(m.payHours, 186.125);
+});
+
+test('a short week loses its Sunday under the factory rule, keeps it under the legal rule', () => {
+  const r = new Map([['2026-12-08', work('2026-12-08', '09:30', '18:00')]]);
+  const f = computeWeek('2026-12-07', cfg, r, holidayMap, LATER);
+  assert.equal(f.weekHours, 43);
+  assert.equal(f.shortHours, 2);
+  assert.equal(f.sundayPaid, false);
+  assert.equal(f.sundayLost, true);
+  const l = computeWeek('2026-12-07', legal, r, holidayMap, LATER);
+  assert.equal(l.sundayPaid, true);
+});
+
+test('no records at all: a full week of 45 h with its Sunday paid', () => {
+  const w = computeWeek('2026-12-07', cfg, new Map(), holidayMap, LATER);
+  assert.equal(w.weekHours, 45);
+  assert.equal(w.sundayPaid, true);
   assert.ok(w.days.slice(0, 5).every((d) => d.assumed));
 });
 
-test('2 hours late, not made up: factory rule deducts Sunday plus 2 hours', () => {
-  const w = week([rec('2026-12-08', { clockIn: '09:30', clockOut: '18:00' })]);
-  assert.equal(w.days[1].mainHours, 7);
-  assert.equal(w.days[1].lateMinutes, 120);
-  assert.equal(w.totalHours, 43);
-  assert.equal(w.shortHours, 2);
-  assert.equal(w.sundayDeducted, true);
+test('absence, leave and sick leave', () => {
+  const abs = computeWeek('2026-12-07', cfg, new Map([['2026-12-09', { id: 'a', date: '2026-12-09', status: 'absent' as const }]]), holidayMap, LATER);
+  assert.equal(abs.weekHours, 36);
+  assert.equal(abs.sundayPaid, false);
+  const leave = computeWeek('2026-12-07', cfg, new Map([['2026-12-09', { id: 'l', date: '2026-12-09', status: 'leave' as const }]]), holidayMap, LATER);
+  assert.equal(leave.weekHours, 45);
+  assert.equal(leave.sundayPaid, true);
+  assert.equal(leave.days[2].payHours, 7.5);
 });
 
-test('2 hours late under the legal rule: only the hours are deducted', () => {
-  const w = week([rec('2026-12-08', { clockIn: '09:30', clockOut: '18:00' })], legal);
-  assert.equal(w.shortHours, 2);
-  assert.equal(w.sundayDeducted, false);
-});
-
-test('late hours made up on Saturday: no deduction, the rest is overtime', () => {
-  const w = week([rec('2026-12-08', { clockIn: '09:30' }), rec('2026-12-12', {})]);
-  assert.equal(w.days[5].creditedHours, 8);
-  assert.equal(w.totalHours, 51);
-  assert.equal(w.sundayDeducted, false);
-  assert.equal(w.overtimeHours, 6);
-});
-
-test('evening of 2 hours or more loses 30 minutes, shorter evening does not', () => {
-  const long = computeDay('2026-12-08', factory, rec('2026-12-08', { eveningIn: '18:30', eveningOut: '21:00' }), [], AFTER);
-  assert.equal(long.eveningMealMinutes, 30);
-  assert.equal(long.eveningHours, 2);
-  assert.equal(long.creditedHours, 11);
-  const short = computeDay('2026-12-08', factory, rec('2026-12-08', { eveningIn: '18:30', eveningOut: '20:00' }), [], AFTER);
-  assert.equal(short.eveningMealMinutes, 0);
-  assert.equal(short.eveningHours, 1.5);
-});
-
-test('evenings on a full week are overtime above 45', () => {
-  const days = ['2026-12-07', '2026-12-08', '2026-12-09'].map((d) => rec(d, { eveningIn: '18:30', eveningOut: '21:00' }));
-  const w = week(days);
-  assert.equal(w.totalHours, 51);
-  assert.equal(w.overtimeHours, 6);
-});
-
-test('more than 11 hours in a day is flagged', () => {
-  const d = computeDay('2026-12-08', factory, rec('2026-12-08', { eveningIn: '18:30', eveningOut: '21:30' }), [], AFTER);
-  assert.equal(d.creditedHours, 11.5);
+test('overnight shift and the 11-hour warning', () => {
+  const d = day(work('2026-11-11', '07:30', '07:00'));
+  assert.equal(d.workedHours, 21);
   assert.equal(d.overDailyLimit, true);
 });
 
-test('full-day absence: 9 hours short and Sunday deducted under both rules', () => {
-  const r = [rec('2026-12-09', { status: 'absent' })];
-  const f = week(r);
-  assert.equal(f.shortHours, 9);
-  assert.equal(f.sundayDeducted, true);
-  assert.equal(week(r, legal).sundayDeducted, true);
+test('holiday eves are found automatically', () => {
+  assert.equal(holidayMap.get('2026-10-28')?.halfDay, true);
+  assert.equal(holidayMap.get('2027-03-09')?.halfDay, true);
+  assert.equal(holidayMap.get('2026-10-29')?.halfDay, false);
 });
 
-test('paid leave and sick leave count as worked hours', () => {
-  const w = week([rec('2026-12-09', { status: 'leave' }), rec('2026-12-10', { status: 'sick' })]);
-  assert.equal(w.totalHours, 45);
-  assert.equal(w.sundayDeducted, false);
+test('days before the first recorded day count nothing', () => {
+  const w = computeWeek('2026-08-31', cfg, new Map(), holidayMap, LATER);
+  assert.equal(w.days[0].status, 'before');
+  assert.equal(w.days[0].payHours, 0);
 });
 
-test('public holiday on a workday counts as worked; working it earns extra hours', () => {
-  const hol: Holiday[] = [{ date: '2026-12-09', name: 'Test', localName: 'Test' }];
-  const off = week([], factory, hol);
-  assert.equal(off.totalHours, 45);
-  assert.equal(off.holidayWorkedHours, 0);
-  const worked = week([rec('2026-12-09', {})], factory, hol);
-  assert.equal(worked.totalHours, 45);
-  assert.equal(worked.holidayWorkedHours, 9);
-});
-
-test('a manual break overrides the template breaks', () => {
-  const d = computeDay('2026-12-08', factory, rec('2026-12-08', { breakMinutes: 60 }), [], AFTER);
-  assert.equal(d.mainHours, 9.5);
-});
-
-test('a week that has not ended is pending and deducts nothing', () => {
-  const w = week([rec('2026-12-07', { status: 'absent' })], factory, [], '2026-12-10');
+test('a week that has not ended is pending', () => {
+  const w = computeWeek('2026-11-30', cfg, new Map(), holidayMap, '2026-12-04');
   assert.equal(w.pending, true);
-  assert.equal(w.sundayDeducted, false);
-  assert.equal(w.shortHours, 0);
-  assert.ok(w.days[3].future);
+  assert.equal(w.sundayPaid, false);
+  assert.equal(w.sundayLost, false);
+  assert.ok(w.days[4].future);
 });
 
-test('a week belongs to the month of its Sunday', () => {
-  assert.deepEqual(weekMondaysForMonth(2026, 11), ['2026-11-30', '2026-12-07', '2026-12-14', '2026-12-21']);
-  assert.deepEqual(weekMondaysForMonth(2027, 0).slice(0, 1), ['2026-12-28']);
-});
-
-test('month money: one week 2 hours short on a 45,000 salary deducts 1,500 + 400', () => {
-  const m = calculateAttendanceMonth(2026, 11, factory, [rec('2026-12-08', { clockIn: '09:30' })], [], 45000, 1.5, '2027-01-01');
-  assert.equal(m.sundaysDeducted, 1);
-  assert.equal(m.sundayDeduction, 1500);
-  assert.equal(m.shortHours, 2);
-  assert.equal(m.shortDeduction, 400);
-  assert.equal(m.overtimePay, 0);
-});
-
-test('month money: Saturday overtime is paid at 1.5 × salary/225', () => {
-  const m = calculateAttendanceMonth(2026, 11, factory, [rec('2026-12-12', { clockIn: '07:30', clockOut: '15:00' })], [], 45000, 1.5, '2027-01-01');
-  // Saturday 07:30–15:00 minus the two breaks inside it (15 + 60 min) = 6.25h overtime
-  assert.equal(m.overtimeHours, 6.25);
-  assert.equal(m.overtimePay, 6.25 * 200 * 1.5);
-});
-
-test('attendance starts from the configured month', () => {
-  assert.equal(isAttendanceMonth(factory, 2026, 10), false);
-  assert.equal(isAttendanceMonth(factory, 2026, 11), true);
-  assert.equal(isAttendanceMonth(factory, 2027, 0), true);
+test('weeks of a month include the partial first and last weeks', () => {
+  assert.deepEqual(weekMondaysForMonth(2026, 8), ['2026-08-31', '2026-09-07', '2026-09-14', '2026-09-21', '2026-09-28']);
 });

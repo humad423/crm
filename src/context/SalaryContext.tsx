@@ -81,8 +81,6 @@ function mapAttendanceRow(r: any): AttendanceRecord {
     clockIn: hhmm(r.clock_in),
     clockOut: hhmm(r.clock_out),
     breakMinutes: r.break_minutes === null || r.break_minutes === undefined ? undefined : Number(r.break_minutes),
-    eveningIn: hhmm(r.evening_in),
-    eveningOut: hhmm(r.evening_out),
     note: r.note || undefined,
   };
 }
@@ -634,18 +632,27 @@ export function SalaryProvider({ children }: { children: ReactNode }) {
   };
 
   // 5. Fetch Holidays from Calendar API
+  const holidayStartYear = attendanceConfig.startDate.slice(0, 4);
   useEffect(() => {
     const fetchHolidays = async () => {
       setIsLoadingHolidays(true);
       try {
-        const url = `/api/holidays?year=${year}&apiKey=${encodeURIComponent(settings.googleApiKey || '')}`;
-        const res = await fetch(url);
-        if (res.ok) {
-          const data = await res.json();
-          setHolidays(data.holidays || []);
-        } else {
-          console.error('Failed to fetch holidays');
-        }
+        // Every year from the first recorded day to the year on screen (and the next one, for the
+        // week that crosses New Year), so weekly results and the running balance see all holidays.
+        const nowYear = new Date().getFullYear();
+        const firstYear = Math.max(Math.min(Number(holidayStartYear) || year, year), Math.max(year, nowYear) - 5);
+        const lastYear = Math.max(year, nowYear) + 1;
+        const years: number[] = [];
+        for (let y = firstYear; y <= lastYear; y++) years.push(y);
+        const results = await Promise.all(
+          years.map(async (y) => {
+            const res = await fetch(`/api/holidays?year=${y}&apiKey=${encodeURIComponent(settings.googleApiKey || '')}`);
+            if (!res.ok) throw new Error(`holidays ${y}: ${res.status}`);
+            const data = await res.json();
+            return (data.holidays || []) as Holiday[];
+          })
+        );
+        setHolidays(results.flat());
       } catch (err) {
         console.error('Error fetching holidays:', err);
       } finally {
@@ -654,7 +661,7 @@ export function SalaryProvider({ children }: { children: ReactNode }) {
     };
 
     fetchHolidays();
-  }, [year, settings.googleApiKey]);
+  }, [year, settings.googleApiKey, holidayStartYear]);
 
   const updateMonthlySalary = async (salary: number, targetYear?: number, targetMonth?: number) => {
     const y = targetYear !== undefined ? targetYear : year;
@@ -874,8 +881,6 @@ export function SalaryProvider({ children }: { children: ReactNode }) {
           clock_in: input.clockIn || null,
           clock_out: input.clockOut || null,
           break_minutes: input.breakMinutes ?? null,
-          evening_in: input.eveningIn || null,
-          evening_out: input.eveningOut || null,
           note: input.note || '',
           updated_at: new Date().toISOString(),
         },
@@ -920,7 +925,6 @@ export function SalaryProvider({ children }: { children: ReactNode }) {
   const customSalary = monthlySalaries[`${year}-${month}`];
   const monthInputs: MonthInputs = {
     settings: settingsWithSchedule,
-    exceptions,
     holidays,
     monthlySalaries,
     attendanceConfig,
@@ -952,33 +956,9 @@ export function SalaryProvider({ children }: { children: ReactNode }) {
   const realYear = today.getFullYear();
   const realMonth = today.getMonth(); // 0-based
 
-  // Start from January of the current year, or earlier if older records exist, so that
-  // earnings and payments always cover the same period (also after the year changes).
-  let startYear = realYear;
-  let startMonth = 0;
-  const considerStart = (y: number, m: number) => {
-    if (!Number.isInteger(y) || !Number.isInteger(m) || y < 2000 || m < 0 || m > 11) return;
-    if (y < startYear || (y === startYear && m < startMonth)) {
-      startYear = y;
-      startMonth = m;
-    }
-  };
-  exceptions.forEach((e) => {
-    const [ey, em] = e.date.split('-').map(Number);
-    considerStart(ey, em - 1);
-  });
-  payments.forEach((p) => {
-    const [py, pm] = p.date.split('-').map(Number);
-    considerStart(py, pm - 1);
-  });
-  attendanceRecords.forEach((r) => {
-    const [ay, am] = r.date.split('-').map(Number);
-    considerStart(ay, am - 1);
-  });
-  Object.keys(monthlySalaries).forEach((key) => {
-    const [sy, sm] = key.split('-').map(Number);
-    considerStart(sy, sm);
-  });
+  // Earnings start at the first recorded day; every payment ever made counts as paid.
+  const [startYear, startMonthNum] = attendanceConfig.startDate.split('-').map(Number);
+  const startMonth = startMonthNum - 1;
 
   let cumulativeTotalEarned = 0;
   let cy = startYear;
@@ -993,8 +973,10 @@ export function SalaryProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  // Total paid = every payment ever recorded (earnings above start at the oldest record)
-  const cumulativeTotalPaid = payments.reduce((sum, p) => sum + p.amount, 0);
+  // Total paid = payments from the start date on (older months are settled outside the system)
+  const cumulativeTotalPaid = payments
+    .filter((p) => p.date >= attendanceConfig.startDate)
+    .reduce((sum, p) => sum + p.amount, 0);
 
   const cumulativeBalance = cumulativeTotalEarned - cumulativeTotalPaid;
   // ───────────────────────────────────────────────────────────────────────────

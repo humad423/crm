@@ -1,30 +1,20 @@
-import { DayBreakdown, ExceptionEvent, Holiday, MonthlyCalculationResult, UserSettings, WeeklyBreakdown } from '../types/salary';
+import { DayBreakdown, Holiday, MonthlyCalculationResult, UserSettings, WeeklyBreakdown } from '../types/salary';
 import { AttendanceConfig, AttendanceRecord } from '../types/attendance';
-import { calculateMonthlySalary, generateMonthlyBreakdown, getMonthAccrual, getScheduleForMonth } from './salaryCalculator';
-import { calculateAttendanceMonth, isAttendanceMonth, toDateStr } from './attendanceCalculator';
+import { calculateAttendanceMonth, toDateStr } from './attendanceCalculator';
 
 export interface MonthInputs {
   settings: UserSettings;
-  exceptions: ExceptionEvent[];
   holidays: Holiday[];
   monthlySalaries: { [key: string]: number };
   attendanceConfig: AttendanceConfig;
   attendanceRecords: AttendanceRecord[];
 }
 
-/** Salary result for one month, from daily attendance or (before the start month) the old exceptions. */
+/** Salary result for one month from daily attendance (paid hours × salary ÷ 225). */
 export function computeMonth(year: number, month: number, input: MonthInputs, now: Date = new Date()): MonthlyCalculationResult {
   const customSalary = input.monthlySalaries[`${year}-${month}`];
-
-  if (!isAttendanceMonth(input.attendanceConfig, year, month)) {
-    const monthExceptions = input.exceptions.filter((e) => {
-      const [ey, em] = e.date.split('-').map(Number);
-      return ey === year && em - 1 === month;
-    });
-    return { ...calculateMonthlySalary(year, month, input.settings, monthExceptions, input.holidays, customSalary), mode: 'legacy' };
-  }
-
   const baseSalary = customSalary !== undefined ? customSalary : input.settings.baseSalary;
+  const multiplier = input.settings.multiplierWeekdaySat;
   const att = calculateAttendanceMonth(
     year,
     month,
@@ -32,29 +22,27 @@ export function computeMonth(year: number, month: number, input: MonthInputs, no
     input.attendanceRecords,
     input.holidays,
     baseSalary,
-    input.settings.multiplierWeekdaySat,
+    multiplier,
     toDateStr(now)
   );
-  const { isCurrentMonth, isFutureMonth, completedDays, earnedBaseSalary } = getMonthAccrual(year, month, baseSalary, now);
 
-  const totalOvertimePay = att.overtimePay + att.holidayWorkedPay;
-  const netSalary = isFutureMonth
-    ? 0
-    : Math.max(0, earnedBaseSalary - att.sundayDeduction - att.shortDeduction + totalOvertimePay);
+  const isCurrentMonth = now.getFullYear() === year && now.getMonth() === month;
+  const isFutureMonth = year > now.getFullYear() || (year === now.getFullYear() && month > now.getMonth());
+  const hourly = att.hourlyWage;
 
   const weeklyBreakdowns: WeeklyBreakdown[] = att.weeks.map((w, idx) => ({
     weekIndex: idx + 1,
     weekLabel: `الأسبوع ${idx + 1} (${w.label})`,
     dates: w.days.map((d) => d.date),
     expectedHours: w.targetHours,
-    actualWeekdayHours: w.totalHours,
+    actualWeekdayHours: w.weekHours,
     absenceDeductions: w.absentDays,
     delayHours: w.shortHours,
-    weekdayOvertimeHours: w.eveningHours,
+    weekdayOvertimeHours: 0,
     saturdayOvertimeHours: 0,
-    sundayHolidayOvertimeHours: w.holidayWorkedHours,
+    sundayHolidayOvertimeHours: 0,
     deficitHours: w.shortHours,
-    overtimeHours1x: w.holidayWorkedHours,
+    overtimeHours1x: 0,
     overtimeHours1_5x: w.overtimeHours,
     overtimeHours2x: 0,
   }));
@@ -62,27 +50,25 @@ export function computeMonth(year: number, month: number, input: MonthInputs, no
   return {
     baseSalary,
     dailyWage: att.dailyWage,
-    regularHourlyWage: att.hourlyWage,
-    // In attendance mode "absence" is the Sunday deduction and "delay" is the missing hours.
-    totalAbsenceDays: att.sundaysDeducted,
-    totalAbsenceDeduction: att.sundayDeduction,
+    regularHourlyWage: hourly,
+    // "Absence" = Sundays lost, "delay" = hours missing from the 45 (what the shortfall cost).
+    totalAbsenceDays: att.sundaysLost,
+    totalAbsenceDeduction: att.sundaysLost * input.attendanceConfig.paidDayHours * hourly,
     totalDelayHours: att.shortHours,
-    totalDelayDeduction: att.shortDeduction,
-    overtime1xHours: att.holidayWorkedHours,
-    overtime1xPay: att.holidayWorkedPay,
+    totalDelayDeduction: att.shortHours * hourly,
+    overtime1xHours: 0,
+    overtime1xPay: 0,
     overtime1_5xHours: att.overtimeHours,
-    overtime1_5xPay: att.overtimePay,
+    overtime1_5xPay: att.overtimeHours * multiplier * hourly,
     overtime2xHours: 0,
     overtime2xPay: 0,
-    totalOvertimePay,
-    netSalary,
+    totalOvertimePay: att.overtimeHours * multiplier * hourly,
+    netSalary: att.pay,
     weeklyBreakdowns,
     customMonthSalary: customSalary,
     totalPaymentsReceived: 0,
-    remainingBalance: netSalary,
+    remainingBalance: att.pay,
     currentMonthPayments: [],
-    completedDays,
-    earnedBaseSalary,
     isCurrentMonth,
     isFutureMonth,
     mode: 'attendance',
@@ -90,30 +76,25 @@ export function computeMonth(year: number, month: number, input: MonthInputs, no
   };
 }
 
-/** Per-day rows for the CSV / PDF exports, in the old DayBreakdown shape. */
-export function dayBreakdownsForMonth(year: number, month: number, input: MonthInputs, result: MonthlyCalculationResult): DayBreakdown[] {
-  if (result.mode !== 'attendance' || !result.attendance) {
-    const { dailyHours } = getScheduleForMonth(year, month, input.settings);
-    const monthExceptions = input.exceptions.filter((e) => {
-      const [ey, em] = e.date.split('-').map(Number);
-      return ey === year && em - 1 === month;
-    });
-    return generateMonthlyBreakdown(year, month, input.settings, monthExceptions, input.holidays, dailyHours);
-  }
-  return result.attendance.weeks.flatMap((w) =>
-    w.days.map((d) => ({
+/** Per-day rows of the month for the CSV / PDF exports. */
+export function dayBreakdownsForMonth(result: MonthlyCalculationResult): DayBreakdown[] {
+  const att = result.attendance;
+  if (!att) return [];
+  return att.weeks
+    .flatMap((w) => w.days)
+    .filter((d) => d.date.startsWith(att.monthPrefix))
+    .map((d) => ({
       date: d.date,
       dayOfWeek: d.dayOfWeek,
       isHoliday: d.isHoliday,
       holidayName: d.holidayName,
       defaultScheduledHours: d.scheduledHours,
-      actualWeekdayHoursWorked: d.mainHours,
-      delayHours: d.status === 'work' && d.scheduled ? Math.max(0, Math.round((d.scheduledHours - d.mainHours) * 100) / 100) : 0,
+      actualWeekdayHoursWorked: d.payHours,
+      delayHours: d.status === 'work' && d.scheduled && !d.isHalfDay ? Math.max(0, Math.round((d.scheduledHours - d.workedHours) * 100) / 100) : 0,
       absenceDays: d.status === 'absent' ? 1 : 0,
-      weekdayOvertimeHours: d.dayOfWeek !== 6 ? d.eveningHours : 0,
-      saturdayOvertimeHours: d.dayOfWeek === 6 && !d.isHoliday ? d.creditedHours : 0,
+      weekdayOvertimeHours: d.eveningHours,
+      saturdayOvertimeHours: 0,
       sundayHolidayOvertimeHours: 0,
-      flatOvertimeHours: d.holidayWorkedHours,
-    }))
-  );
+      flatOvertimeHours: 0,
+    }));
 }

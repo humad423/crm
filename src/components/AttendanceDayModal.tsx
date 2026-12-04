@@ -2,9 +2,9 @@
 
 import React, { useMemo, useState } from 'react';
 import { useSalary } from '../context/SalaryContext';
-import { AttendanceStatus } from '../types/attendance';
-import { computeDay, toDateStr } from '../utils/attendanceCalculator';
-import { X, Clock, Check, RotateCcw, Moon, AlertTriangle } from 'lucide-react';
+import { AttendanceRecord, AttendanceStatus } from '../types/attendance';
+import { buildHolidayMap, computeDay, toDateStr } from '../utils/attendanceCalculator';
+import { X, Clock, Check, RotateCcw, AlertTriangle } from 'lucide-react';
 
 interface Props {
   dateStr: string | null;
@@ -40,11 +40,12 @@ export default function AttendanceDayModal({ dateStr, onClose }: Props) {
 function DayForm({ dateStr, onClose }: { dateStr: string; onClose: () => void }) {
   const { attendanceConfig, attendanceRecords, holidays, saveAttendanceRecord, deleteAttendanceRecord } = useSalary();
   const existing = attendanceRecords.find((r) => r.date === dateStr);
+  const holidayMap = useMemo(() => buildHolidayMap(holidays), [holidays]);
 
   // Template-only view of the day (ignoring any saved record) for defaults and labels.
   const plain = useMemo(
-    () => computeDay(dateStr, attendanceConfig, undefined, holidays, '9999-12-31'),
-    [dateStr, attendanceConfig, holidays]
+    () => computeDay(dateStr, attendanceConfig, undefined, holidayMap, '9999-12-31'),
+    [dateStr, attendanceConfig, holidayMap]
   );
   const today = toDateStr(new Date());
 
@@ -54,30 +55,26 @@ function DayForm({ dateStr, onClose }: { dateStr: string; onClose: () => void })
   const [breakOverride, setBreakOverride] = useState<string>(
     existing?.breakMinutes !== undefined ? String(existing.breakMinutes) : ''
   );
-  const [eveningIn, setEveningIn] = useState(existing?.eveningIn ?? '');
-  const [eveningOut, setEveningOut] = useState(existing?.eveningOut ?? '');
   const [note, setNote] = useState(existing?.note ?? '');
   const [saving, setSaving] = useState(false);
 
-  const draft = {
+  const draft: AttendanceRecord = {
     id: 'draft',
     date: dateStr,
     status,
     clockIn: status === 'work' ? clockIn || undefined : undefined,
     clockOut: status === 'work' ? clockOut || undefined : undefined,
     breakMinutes: status === 'work' && breakOverride !== '' ? Math.max(0, Number(breakOverride)) : undefined,
-    eveningIn: status === 'work' ? eveningIn || undefined : undefined,
-    eveningOut: status === 'work' ? eveningOut || undefined : undefined,
     note: note.trim() || undefined,
   };
-  const preview = computeDay(dateStr, attendanceConfig, draft, holidays, today);
+  const preview = computeDay(dateStr, attendanceConfig, draft, holidayMap, today);
 
   const [y, m, d] = dateStr.split('-');
-  const eveningHalf = (eveningIn && !eveningOut) || (!eveningIn && eveningOut);
+  const beforeStart = dateStr < attendanceConfig.startDate;
+  const overnight = status === 'work' && clockIn && clockOut && clockOut <= clockIn;
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (eveningHalf) return;
     setSaving(true);
     const { id: _ignored, ...record } = draft;
     void _ignored;
@@ -111,9 +108,15 @@ function DayForm({ dateStr, onClose }: { dateStr: string; onClose: () => void })
               <h3 className="text-lg font-bold text-slate-800 dark:text-slate-100">دوام يوم {DAY_NAMES[plain.dayOfWeek]}</h3>
               <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
                 {d}/{m}/{y}
-                {plain.isHoliday && <span className="text-purple-600 dark:text-purple-400 font-bold mr-1.5">({plain.holidayName})</span>}
+                {plain.holidayName && (
+                  <span className="text-purple-600 dark:text-purple-400 font-bold mr-1.5">
+                    ({plain.holidayName}{plain.isHalfDay ? ` · الدوام لـ${attendanceConfig.halfDayEnd}` : ''})
+                  </span>
+                )}
                 {!plain.scheduled && !plain.isHoliday && <span className="mr-1.5">· يوم غير إلزامي</span>}
-                {plain.scheduled && <span className="mr-1.5">· الدوام {plain.template.start} – {plain.template.end} ({fmtHours(plain.scheduledHours)})</span>}
+                {plain.scheduled && !plain.isHoliday && (
+                  <span className="mr-1.5">· الدوام {plain.template.start} – {plain.template.end}</span>
+                )}
               </p>
             </div>
           </div>
@@ -121,6 +124,12 @@ function DayForm({ dateStr, onClose }: { dateStr: string; onClose: () => void })
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {beforeStart && (
+          <p className="mb-4 text-xs font-bold text-amber-700 bg-amber-50 dark:bg-amber-950/30 rounded-xl p-2.5">
+            هاليوم قبل بداية التسجيل ({attendanceConfig.startDate})، فما بينحسب. فيك تغيّر تاريخ البداية من الإعدادات.
+          </p>
+        )}
 
         {/* Status */}
         <div className="grid grid-cols-4 gap-1.5 mb-5">
@@ -154,10 +163,15 @@ function DayForm({ dateStr, onClose }: { dateStr: string; onClose: () => void })
                 <input type="time" dir="ltr" value={clockOut} onChange={(e) => setClockOut(e.target.value)} className={inputCls} />
               </label>
             </div>
+            <p className="text-[10px] text-slate-400 leading-relaxed">
+              المسائي بيدخل بنفس الخروج: إذا طلعت 21:30 اكتب 21:30. اللي بعد {plain.template.end} بينحسب مسائي، وإذا كان{' '}
+              {fmtHours(attendanceConfig.eveningMealThresholdMinutes / 60)} أو أكتر بينخصم منه {attendanceConfig.eveningMealMinutes} د أكل.
+              {overnight && <b className="text-indigo-600"> الخروج قبل الدخول: يعني لتاني يوم الصبح.</b>}
+            </p>
 
             <label className="block space-y-1">
               <span className="text-[11px] font-bold text-slate-500">
-                الاستراحة بالدقائق <span className="font-normal text-slate-400">(فاضي = حسب الجدول: {preview.breakMinutes} د)</span>
+                الاستراحة بالدقائق <span className="font-normal text-slate-400">(فاضي = حسب الجدول)</span>
               </span>
               <input
                 type="number"
@@ -165,25 +179,11 @@ function DayForm({ dateStr, onClose }: { dateStr: string; onClose: () => void })
                 max={600}
                 dir="ltr"
                 value={breakOverride}
-                placeholder={String(breakOverride === '' ? preview.breakMinutes : '')}
+                placeholder={`${preview.breakMinutes}`}
                 onChange={(e) => setBreakOverride(e.target.value)}
                 className={inputCls}
               />
             </label>
-
-            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/40 border border-slate-100 dark:border-slate-800 space-y-2">
-              <div className="flex items-center gap-2 text-xs font-bold text-slate-600 dark:text-slate-300">
-                <Moon className="w-4 h-4 text-indigo-500" /> المسائي (اختياري)
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <input type="time" dir="ltr" value={eveningIn} onChange={(e) => setEveningIn(e.target.value)} className={inputCls} aria-label="بداية المسائي" />
-                <input type="time" dir="ltr" value={eveningOut} onChange={(e) => setEveningOut(e.target.value)} className={inputCls} aria-label="نهاية المسائي" />
-              </div>
-              <p className="text-[10px] text-slate-400">
-                إذا كان المسائي {fmtHours(attendanceConfig.eveningMealThresholdMinutes / 60)} أو أكتر بينخصم منه {attendanceConfig.eveningMealMinutes} د.
-              </p>
-              {eveningHalf && <p className="text-[11px] text-rose-600 font-bold">عبّي بداية ونهاية المسائي الاثنين، أو امسحهم.</p>}
-            </div>
           </div>
         )}
 
@@ -196,17 +196,20 @@ function DayForm({ dateStr, onClose }: { dateStr: string; onClose: () => void })
         <div className="mt-5 p-3 rounded-2xl bg-indigo-50/60 dark:bg-indigo-950/20 border border-indigo-100 dark:border-indigo-900/30 text-xs space-y-1.5">
           {status === 'work' ? (
             <>
-              <div className="flex justify-between"><span>الدوام الصافي</span><b dir="ltr">{fmtHours(preview.mainHours)}</b></div>
-              {preview.eveningGrossHours > 0 && (
+              <div className="flex justify-between"><span>الاستراحات المخصومة</span><b dir="ltr">{preview.breakMinutes}د</b></div>
+              {preview.eveningHours > 0 && (
                 <div className="flex justify-between">
-                  <span>المسائي {preview.eveningMealMinutes > 0 && `(− ${preview.eveningMealMinutes} د أكل)`}</span>
+                  <span>منها مسائي {preview.eveningMealMinutes > 0 && `(بعد خصم ${preview.eveningMealMinutes} د أكل)`}</span>
                   <b dir="ltr">{fmtHours(preview.eveningHours)}</b>
                 </div>
               )}
-              <div className="flex justify-between text-indigo-700 dark:text-indigo-300">
-                <span>{preview.isHoliday ? 'ساعات بالعطلة الرسمية (أجر إضافي)' : 'بينحسب من الأسبوع'}</span>
-                <b dir="ltr">{fmtHours(preview.isHoliday ? preview.holidayWorkedHours : preview.creditedHours)}</b>
+              <div className="flex justify-between text-indigo-700 dark:text-indigo-300 text-sm">
+                <span>ساعات اليوم</span>
+                <b dir="ltr">{fmtHours(preview.workedHours)}</b>
               </div>
+              {preview.isHoliday && preview.scheduled && (
+                <div className="text-purple-600">عطلة رسمية: بتاخد {fmtHours(attendanceConfig.paidDayHours)} أجر العطلة + ساعات الشغل</div>
+              )}
               {preview.lateMinutes > 0 && <div className="text-amber-600">تأخير {preview.lateMinutes} د عن بداية الدوام</div>}
               {preview.earlyLeaveMinutes > 0 && <div className="text-amber-600">خروج بكير {preview.earlyLeaveMinutes} د</div>}
               {preview.overDailyLimit && (
@@ -216,10 +219,14 @@ function DayForm({ dateStr, onClose }: { dateStr: string; onClose: () => void })
               )}
             </>
           ) : status === 'absent' ? (
-            <div className="text-rose-600 font-bold">غياب: بينقص {fmtHours(plain.scheduledHours)} من الأسبوع</div>
+            <div className="text-rose-600 font-bold">غياب: 0 ساعة، وبينقص {fmtHours(plain.scheduledHours)} من الأسبوع</div>
+          ) : status === 'leave' ? (
+            <div className="text-emerald-700 dark:text-emerald-400 font-bold">
+              إجازة مدفوعة: {fmtHours(attendanceConfig.paidDayHours)} أجر، وبتنحسب {fmtHours(plain.scheduledHours)} من الأسبوع
+            </div>
           ) : (
             <div className="text-emerald-700 dark:text-emerald-400 font-bold">
-              بتنحسب {fmtHours(plain.scheduledHours)} كأنك اشتغلت
+              تقرير مرضي: بلا أجر من المعمل، بس بتنحسب {fmtHours(plain.scheduledHours)} من الأسبوع فما بيضيع الأحد
             </div>
           )}
         </div>
@@ -227,7 +234,7 @@ function DayForm({ dateStr, onClose }: { dateStr: string; onClose: () => void })
         <div className="flex gap-2 mt-5">
           <button
             type="submit"
-            disabled={saving || !!eveningHalf}
+            disabled={saving}
             className="flex-1 flex items-center justify-center gap-2 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-xl font-bold"
           >
             <Check className="w-4 h-4" /> حفظ
@@ -240,7 +247,7 @@ function DayForm({ dateStr, onClose }: { dateStr: string; onClose: () => void })
               title="يمسح التسجيل ويرجع اليوم للدوام العادي حسب الجدول"
               className="flex items-center gap-1.5 px-3 py-3 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 rounded-xl text-xs font-bold hover:bg-slate-50 dark:hover:bg-slate-800/50"
             >
-              <RotateCcw className="w-4 h-4" /> دوام عادي
+              <RotateCcw className="w-4 h-4" /> {plain.scheduled ? 'دوام عادي' : 'مسح'}
             </button>
           )}
           <button type="button" onClick={onClose} className="px-4 py-3 border border-slate-200 dark:border-slate-800 text-slate-500 rounded-xl font-bold">
