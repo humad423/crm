@@ -14,7 +14,7 @@ const DAY_NAMES = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأر
 const num = (h: number) => (Math.round(h * 100) / 100).toString();
 
 /** What the middle of a day row says: the times worked, or why there are none. */
-function dayText(d: AttendanceDayResult): { text: string; cls: string } {
+function dayText(d: AttendanceDayResult): { text: string; times?: string; cls: string } {
   const muted = 'text-slate-400 dark:text-slate-500';
   if (d.status === 'before') return { text: 'قبل التسجيل', cls: muted };
   if (d.future && !d.record) return d.isHoliday ? { text: d.holidayName || 'عطلة رسمية', cls: 'text-purple-600 dark:text-purple-400' } : { text: '', cls: muted };
@@ -31,15 +31,25 @@ function dayText(d: AttendanceDayResult): { text: string; cls: string } {
       return { text: 'عطلة', cls: muted };
     default: {
       const times = `${d.clockIn ?? ''} – ${d.clockOut ?? ''}`;
-      if (d.isHoliday) return { text: `${times} · عطلة`, cls: 'text-purple-600 dark:text-purple-400' };
-      if (d.isHalfDay) return { text: `${times} · نص يوم`, cls: 'text-purple-600 dark:text-purple-400' };
+      if (d.isHoliday) return { times, text: 'عطلة', cls: 'text-purple-600 dark:text-purple-400' };
+      if (d.isHalfDay) return { times, text: 'نص يوم', cls: 'text-purple-600 dark:text-purple-400' };
       // Days nobody recorded follow the normal schedule; show them lighter than recorded ones.
-      return { text: times, cls: d.assumed ? muted : 'text-slate-800 dark:text-slate-100 font-bold' };
+      return { times, text: '', cls: d.assumed ? muted : 'text-slate-800 dark:text-slate-100 font-bold' };
     }
   }
 }
 
-function WeekCard({ week, monthPrefix, onSelectDate }: { week: AttendanceWeekResult; monthPrefix: string; onSelectDate: (d: string) => void }) {
+function WeekCard({
+  week,
+  monthPrefix,
+  multiplier,
+  onSelectDate,
+}: {
+  week: AttendanceWeekResult;
+  monthPrefix: string;
+  multiplier: number;
+  onSelectDate: (d: string) => void;
+}) {
   const pct = Math.min(100, (week.weekHours / week.targetHours) * 100);
   const short = Math.max(0, week.targetHours - week.weekHours);
   const full = week.weekHours + 0.001 >= week.targetHours;
@@ -69,10 +79,14 @@ function WeekCard({ week, monthPrefix, onSelectDate }: { week: AttendanceWeekRes
             {num(week.weekHours)} / {week.targetHours}
           </span>
         </div>
-        {(week.premiumHours > 0 || sundayNextMonth) && (
+        {(week.overtimeHours > 0 || sundayNextMonth) && (
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">
-            {week.premiumHours > 0 && <span className="text-emerald-600 dark:text-emerald-400 font-bold">إضافي: +{num(week.premiumHours)} ساعة</span>}
-            {week.premiumHours > 0 && sundayNextMonth && ' · '}
+            {week.overtimeHours > 0 && (
+              <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                إضافي: <span dir="ltr">{num(week.overtimeHours)} × {multiplier} = {num(week.overtimePayHours)}</span> ساعة
+              </span>
+            )}
+            {week.overtimeHours > 0 && sundayNextMonth && ' · '}
             {sundayNextMonth && 'الأحد والإضافي بالشهر الجاي'}
           </p>
         )}
@@ -85,13 +99,15 @@ function WeekCard({ week, monthPrefix, onSelectDate }: { week: AttendanceWeekRes
           const isSunday = d.dayOfWeek === 0;
           const t = dayText(d);
 
-          let hours: React.ReactNode = d.payHours > 0 ? num(d.payHours) : '';
-          let hoursCls = 'text-slate-800 dark:text-slate-100';
+          // Hours above the week's 45 are written × 1.5, as on the factory sheet.
+          const dayHours = d.payHours + d.overtimeHours * (multiplier - 1);
+          let hours: React.ReactNode = dayHours > 0 ? num(dayHours) : '';
+          let hoursCls = d.overtimeHours > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-800 dark:text-slate-100';
           if (isSunday && week.sundayPaid) {
-            hours = `+${num(d.payHours + week.sundayPayHours)}`;
+            hours = `+${num(dayHours + week.sundayPayHours)}`;
             hoursCls = 'text-emerald-600 dark:text-emerald-400';
           } else if (isSunday && week.sundayLost) {
-            hours = d.payHours > 0 ? num(d.payHours) : 'راح';
+            hours = dayHours > 0 ? num(dayHours) : 'راح';
             hoursCls = 'text-rose-600 dark:text-rose-400';
           } else if (d.status === 'absent') {
             hours = '0';
@@ -111,8 +127,14 @@ function WeekCard({ week, monthPrefix, onSelectDate }: { week: AttendanceWeekRes
                   <span className="font-bold text-slate-700 dark:text-slate-200">{DAY_NAMES[d.dayOfWeek]}</span>
                   <span className="text-slate-400 mr-1 text-[11px]">{Number(dd)}/{Number(mm)}</span>
                 </span>
-                <span className={`truncate ${t.cls}`} dir={d.status === 'work' ? 'ltr' : undefined} style={d.status === 'work' ? { textAlign: 'right' } : undefined}>
-                  {t.text}
+                <span className={`truncate ${t.cls}`}>
+                  {t.times && <bdi dir="ltr">{t.times}</bdi>}
+                  {t.text && (t.times ? ` · ${t.text}` : t.text)}
+                  {d.overtimeHours > 0 && (
+                    <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                      {' · '}إضافي <bdi dir="ltr">{num(d.overtimeHours)} × {multiplier}</bdi>
+                    </span>
+                  )}
                   {d.record?.note && <span className="text-slate-400 font-normal"> · {d.record.note}</span>}
                 </span>
                 <span className={`text-left font-bold ${hoursCls}`} dir="ltr">
@@ -140,7 +162,7 @@ export default function AttendancePanel({ onSelectDate }: Props) {
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 items-start">
         {att.weeks.map((w) => (
-          <WeekCard key={w.monday} week={w} monthPrefix={att.monthPrefix} onSelectDate={onSelectDate} />
+          <WeekCard key={w.monday} week={w} monthPrefix={att.monthPrefix} multiplier={att.overtimeMultiplier} onSelectDate={onSelectDate} />
         ))}
       </div>
     </div>

@@ -88,6 +88,8 @@ export interface AttendanceDayResult {
   paidCreditHours: number;
   /** Hours paid for this day itself (worked + paid credit); weekly extras are on the week. */
   payHours: number;
+  /** Part of this day's hours above the weekly target (filled by the week, Monday first). */
+  overtimeHours: number;
   lateMinutes: number;
   earlyLeaveMinutes: number;
   overDailyLimit: boolean;
@@ -102,7 +104,10 @@ export interface AttendanceWeekResult {
   /** Worked + credited hours of the week (Sunday included). */
   weekHours: number;
   workedHours: number;
+  /** Hours over the weekly target, after the week's shortfall is covered. */
   overtimeHours: number;
+  /** Overtime as the accountant writes it: overtime × multiplier. */
+  overtimePayHours: number;
   /** Extra paid hours for overtime: overtime × (multiplier − 1). */
   premiumHours: number;
   shortHours: number;

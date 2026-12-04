@@ -46,23 +46,25 @@ export function exportMonthToCSV(
   const att = result.attendance;
   if (!att) return;
   const L = LABELS[lang];
+  const m = att.overtimeMultiplier;
   const monthLabel = `${month + 1}/${year}`;
 
   let csv = line([L.title, `${L.month}: ${monthLabel}`]);
   csv += line([L.due, amount(att.pay)]);
   csv += line([L.paidHours, num(att.payHours)]);
   csv += line([L.hourly, amount(att.hourlyWage)]);
-  csv += line([L.worked, num(att.workedHours)]);
-  csv += line([`${L.sundays} (${L.sundayPaid})`, `${att.sundaysPaid} × ${config.paidDayHours}`]);
+  // The paid hours split as on the factory sheet: regular + Sundays + overtime × multiplier + holidays.
+  csv += line([L.normalHours, num(att.regularHours)]);
+  csv += line([`${L.sundays} (${L.sundayPaid})`, `${att.sundaysPaid} × ${config.paidDayHours}`, num(att.sundayPayHours)]);
   csv += line([`${L.sundays} (${L.sundayLost})`, att.sundaysLost]);
-  csv += line([L.premium, num(att.premiumHours)]);
+  csv += line([`${L.overtime} (× ${m})`, `${num(att.overtimeHours)} × ${m}`, num(att.overtimePayHours)]);
   csv += line([L.holidays, num(att.holidayPayHours + att.leavePayHours)]);
   csv += line([L.receivedMonth, amount(result.totalPaymentsReceived)]);
   csv += line([balanceLabel(L, overall.balance), amount(Math.abs(overall.balance))]);
   csv += '\n';
 
   csv += line([L.weeks]);
-  csv += line([L.week, L.weekHours, L.sunday, L.overtime]);
+  csv += line([L.week, L.weekHours, L.sunday, `${L.overtime} (× ${m})`]);
   for (const w of att.weeks) {
     const ownSunday = w.sunday.startsWith(att.monthPrefix);
     const sunday = !ownSunday
@@ -74,7 +76,7 @@ export function exportMonthToCSV(
       : w.pending
       ? L.pending
       : L.before;
-    csv += line([w.label, `${num(w.weekHours)} / ${w.targetHours}`, sunday, w.premiumHours > 0 && ownSunday ? num(w.premiumHours) : '']);
+    csv += line([w.label, `${num(w.weekHours)} / ${w.targetHours}`, sunday, w.overtimeHours > 0 && ownSunday ? `${num(w.overtimeHours)} × ${m} = ${num(w.overtimePayHours)}` : '']);
   }
   csv += '\n';
 
@@ -84,9 +86,11 @@ export function exportMonthToCSV(
     for (const d of w.days) {
       if (!d.date.startsWith(att.monthPrefix)) continue;
       const worked = d.status === 'work';
-      let hours = d.payHours;
+      // Hours above the week's target are written × multiplier, as on the factory sheet.
+      let hours = d.payHours + d.overtimeHours * (m - 1);
       if (d.dayOfWeek === 0 && w.sundayPaid) hours += w.sundayPayHours;
-      const note = [d.dayOfWeek === 0 && w.sundayLost ? L.sundayLost : '', dayStatus(L, d), d.record?.note ?? '']
+      const overtime = d.overtimeHours > 0 ? `${L.overtime} ${num(d.overtimeHours)} × ${m}` : '';
+      const note = [d.dayOfWeek === 0 && w.sundayLost ? L.sundayLost : '', dayStatus(L, d), overtime, d.record?.note ?? '']
         .filter(Boolean)
         .join(' · ');
       csv += line([d.date, L.dayNames[d.dayOfWeek], worked ? d.clockIn ?? '' : '', worked ? d.clockOut ?? '' : '', num(hours), note]);

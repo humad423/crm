@@ -24,11 +24,11 @@ function Stat({ label, value, tone = 'slate' }: { label: string; value: React.Re
 
 /** One card: what the month pays, how it is made up, and the overall balance. */
 export default function MonthSummary() {
-  const { calculationResult, cumulativeBalance, cumulativeTotalEarned, cumulativeTotalPaid, attendanceLoadError } = useSalary();
+  const { calculationResult, cumulativeBalance, cumulativeTotalEarned, cumulativeTotalPaid, attendanceLoadError, attendanceConfig } = useSalary();
   const att = calculationResult.attendance;
   if (!att) return null;
 
-  const extra = att.premiumHours + att.holidayPayHours + att.leavePayHours;
+  const holidays = att.holidayPayHours + att.leavePayHours;
   const balanceLabel = cumulativeBalance > 0 ? 'مستحق لك' : cumulativeBalance < 0 ? 'مستحق عليك' : 'مسدّد';
   const balanceColor =
     cumulativeBalance > 0
@@ -62,18 +62,29 @@ export default function MonthSummary() {
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-2 mt-4">
-        <Stat label="ساعات الشغل" value={<span dir="ltr">{num(att.workedHours)}</span>} />
+      {/* The paid hours split the way the accountant writes them; the tiles add up to the total above. */}
+      <div className={`grid grid-cols-2 gap-2 mt-4 ${holidays > 0 ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
+        <Stat label="ساعات عادية" value={<span dir="ltr">{num(att.regularHours)}</span>} />
         <Stat
-          label="الأحد"
+          label={`إضافي (× ${att.overtimeMultiplier})`}
+          tone="emerald"
+          value={
+            <span dir="ltr">
+              {num(att.overtimeHours)} × {att.overtimeMultiplier} = {num(att.overtimePayHours)}
+            </span>
+          }
+        />
+        <Stat
+          label={`الأحد (${att.sundaysPaid} × ${attendanceConfig.paidDayHours})`}
           tone={att.sundaysLost > 0 ? 'rose' : 'emerald'}
           value={
             <>
-              {att.sundaysPaid} انحسب{att.sundaysLost > 0 && <> · {att.sundaysLost} راح</>}
+              <span dir="ltr">{num(att.sundayPayHours)}</span>
+              {att.sundaysLost > 0 && <span className="text-xs"> · {att.sundaysLost} راح</span>}
             </>
           }
         />
-        <Stat label="إضافي وعطل" tone="emerald" value={<span dir="ltr">+{num(extra)}</span>} />
+        {holidays > 0 && <Stat label="عطل وإجازات" tone="emerald" value={<span dir="ltr">{num(holidays)}</span>} />}
       </div>
 
       {attendanceLoadError && (

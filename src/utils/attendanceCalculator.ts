@@ -209,6 +209,7 @@ export function computeDay(
     creditHours: 0,
     paidCreditHours: 0,
     payHours: 0,
+    overtimeHours: 0,
     lateMinutes: 0,
     earlyLeaveMinutes: 0,
     overDailyLimit: false,
@@ -326,6 +327,15 @@ export function computeWeek(
   const pending = today < sunday;
   const absentDays = days.filter((d) => d.status === 'absent').length;
   const overtimeHours = round2(Math.max(0, weekHours - targetHours));
+
+  // Like the accountant: hours first fill the week up to the target, what is left on a day is overtime.
+  let running = 0;
+  for (const d of days) {
+    const counted = (d.isHoliday ? 0 : d.workedHours) + d.creditHours;
+    const before = running;
+    running += counted;
+    d.overtimeHours = round2(Math.max(0, running - Math.max(before, targetHours)));
+  }
   const shortHours = round2(Math.max(0, targetHours - weekHours));
 
   const sundayEarned = config.sundayRule === 'factory' ? weekHours + EPS >= targetHours : absentDays === 0;
@@ -344,6 +354,7 @@ export function computeWeek(
     weekHours,
     workedHours,
     overtimeHours,
+    overtimePayHours: round2(overtimeHours * overtimeMultiplier),
     premiumHours: round2(overtimeHours * (overtimeMultiplier - 1)),
     shortHours: pending ? 0 : shortHours,
     absentDays,
@@ -387,7 +398,12 @@ export interface AttendanceMonthResult {
   sundaysPaid: number;
   sundayPayHours: number;
   sundaysLost: number;
+  overtimeMultiplier: number;
   overtimeHours: number;
+  /** Overtime × multiplier, the way the factory sheet lists it. */
+  overtimePayHours: number;
+  /** Paid hours that are neither Sunday, holiday/leave nor overtime: the regular hours of the sheet. */
+  regularHours: number;
   premiumHours: number;
   shortHours: number;
   absentDays: number;
@@ -423,6 +439,9 @@ export function calculateAttendanceMonth(
   const sundayPayHours = weekSum((w) => w.sundayPayHours);
   const premiumHours = weekSum((w) => w.premiumHours);
   const payHours = round2(daySum((d) => d.payHours) + sundayPayHours + premiumHours);
+  const holidayPayHours = daySum((d) => (d.status === 'holiday' || d.isHoliday ? d.paidCreditHours : 0));
+  const leavePayHours = daySum((d) => (d.status === 'leave' ? d.paidCreditHours : 0));
+  const overtimePayHours = weekSum((w) => w.overtimePayHours);
 
   return {
     weeks,
@@ -433,12 +452,16 @@ export function calculateAttendanceMonth(
     pay: payHours * hourlyWage,
     workedHours: daySum((d) => d.workedHours),
     eveningHours: daySum((d) => d.eveningHours),
-    holidayPayHours: daySum((d) => (d.status === 'holiday' || d.isHoliday ? d.paidCreditHours : 0)),
-    leavePayHours: daySum((d) => (d.status === 'leave' ? d.paidCreditHours : 0)),
+    holidayPayHours,
+    leavePayHours,
     sundaysPaid: ownWeeks.filter((w) => w.sundayPaid).length,
     sundayPayHours,
     sundaysLost: ownWeeks.filter((w) => w.sundayLost).length,
+    overtimeMultiplier,
     overtimeHours: weekSum((w) => w.overtimeHours),
+    overtimePayHours,
+    // Whatever is left once Sundays, holidays/leave and overtime × multiplier are taken out; the parts add up to payHours.
+    regularHours: round2(payHours - sundayPayHours - holidayPayHours - leavePayHours - overtimePayHours),
     premiumHours,
     shortHours: weekSum((w) => (w.sunday >= config.startDate ? w.shortHours : 0)),
     absentDays: monthDays.filter((d) => d.status === 'absent').length,

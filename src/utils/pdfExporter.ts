@@ -30,7 +30,7 @@ function css(isRtl: boolean) {
     tr.out td { color: #94a3b8; }
     .ok { color: #059669; font-weight: 700; }
     .bad { color: #dc2626; font-weight: 700; }
-    .num { direction: ltr; unicode-bidi: embed; }
+    .num { direction: ltr; unicode-bidi: isolate; }
     .rules { margin-top: 14px; padding-top: 8px; border-top: 1px solid #e2e8f0; color: #64748b; font-size: 9.5px; }
     tr { page-break-inside: avoid; }
   `;
@@ -97,6 +97,7 @@ export function exportMonthToPDF(
   const isRtl = lang === 'ar';
   const bal = balanceText(L, overall.balance);
   const holidayHours = att.holidayPayHours + att.leavePayHours;
+  const m = att.overtimeMultiplier;
 
   // Weeks
   const weekRows = att.weeks
@@ -113,7 +114,7 @@ export function exportMonthToPDF(
         <td class="num">${w.label}</td>
         <td class="num ${full ? 'ok' : w.pending ? '' : 'bad'}">${num(w.weekHours)} / ${w.targetHours}</td>
         <td class="${cls}">${sunday}</td>
-        <td class="num">${w.premiumHours > 0 && ownSunday ? `+${num(w.premiumHours)}` : '-'}</td>
+        <td class="num ok">${w.overtimeHours > 0 && ownSunday ? `${num(w.overtimeHours)} × ${m} = ${num(w.overtimePayHours)}` : '-'}</td>
       </tr>`;
     })
     .join('');
@@ -124,19 +125,22 @@ export function exportMonthToPDF(
     .filter(({ d }) => d.date.startsWith(att.monthPrefix))
     .map(({ d, w }) => {
       const worked = d.status === 'work';
-      let hours = d.payHours > 0 ? num(d.payHours) : '-';
-      let hoursCls = '';
+      // Hours above the week's target are written × multiplier, as on the factory sheet.
+      const dayHours = d.payHours + d.overtimeHours * (m - 1);
+      let hours = dayHours > 0 ? num(dayHours) : '-';
+      let hoursCls = d.overtimeHours > 0 ? 'ok' : '';
       if (d.dayOfWeek === 0 && w.sundayPaid) {
-        hours = `+${num(d.payHours + w.sundayPayHours)}`;
+        hours = `+${num(dayHours + w.sundayPayHours)}`;
         hoursCls = 'ok';
       } else if (d.dayOfWeek === 0 && w.sundayLost) {
-        hours = d.payHours > 0 ? num(d.payHours) : L.sundayLost;
+        hours = dayHours > 0 ? num(dayHours) : L.sundayLost;
         hoursCls = 'bad';
       } else if (d.status === 'absent') {
         hoursCls = 'bad';
       }
       const status = escapeHtml(dayStatus(L, d));
-      const note = [status, d.record?.note ? escapeHtml(d.record.note) : ''].filter(Boolean).join(' · ');
+      const overtime = d.overtimeHours > 0 ? `<span class="ok">${L.overtime} <span class="num">${num(d.overtimeHours)} × ${m}</span></span>` : '';
+      const note = [status, overtime, d.record?.note ? escapeHtml(d.record.note) : ''].filter(Boolean).join(' · ');
       const weekend = d.dayOfWeek === 0 || d.dayOfWeek === 6;
       return `<tr class="${weekend ? 'we' : ''} ${d.assumed ? 'out' : ''}">
         <td class="num">${fmtDate(d.date)}</td>
@@ -167,17 +171,17 @@ export function exportMonthToPDF(
       <div class="card"><div class="l">${L.balance}</div><div class="v num" style="color:${bal.color}">${bal.text}</div></div>
     </div>
     <div class="breakdown">
-      ${L.worked} <b class="num">${num(att.workedHours)}</b>
+      ${L.normalHours} <b class="num">${num(att.regularHours)}</b>
       + ${L.sundays} <b class="num">${att.sundaysPaid} × ${config.paidDayHours}</b>
-      + ${L.premium} <b class="num">${num(att.premiumHours)}</b>
-      + ${L.holidays} <b class="num">${num(holidayHours)}</b>
+      + ${L.overtime} <b class="num">${num(att.overtimeHours)} × ${m} = ${num(att.overtimePayHours)}</b>
+      ${holidayHours > 0 ? `+ ${L.holidays} <b class="num">${num(holidayHours)}</b>` : ''}
       = <b class="num">${num(att.payHours)}</b>
       ${att.sundaysLost > 0 ? ` · <span class="bad">${L.sundayLost}: ${att.sundaysLost} ${L.sundays}</span>` : ''}
     </div>
 
     <h2>${L.weeks}</h2>
     <table>
-      <thead><tr><th>${L.week}</th><th>${L.weekHours}</th><th>${L.sunday}</th><th>${L.overtime}</th></tr></thead>
+      <thead><tr><th>${L.week}</th><th>${L.weekHours}</th><th>${L.sunday}</th><th>${L.overtime} (× ${m})</th></tr></thead>
       <tbody>${weekRows}</tbody>
     </table>
 

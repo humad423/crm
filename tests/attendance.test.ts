@@ -83,6 +83,14 @@ test('September: paid hours replay the factory sheet (239.75 there, see 26.09)',
   const w3 = m.weeks.find((w) => w.monday === '2026-09-14')!;
   assert.equal(w3.weekHours, 52.5);
   assert.equal(w3.premiumHours, 3.75);
+  // The accountant's way: Saturday first covers the 3 missing hours, the other 7.5 are written × 1.5.
+  const sat = w3.days.find((d) => d.date === '2026-09-19')!;
+  assert.equal(sat.overtimeHours, 7.5);
+  assert.equal(w3.overtimeHours, 7.5);
+  assert.equal(w3.overtimePayHours, 11.25);
+  assert.equal(w3.days.reduce((s, d) => s + d.overtimeHours, 0), w3.overtimeHours);
+  // The parts of the month add up to the paid hours.
+  assert.equal(m.regularHours + m.sundayPayHours + m.overtimePayHours + m.holidayPayHours + m.leavePayHours, m.payHours);
   // The only difference from the sheet: Saturday 26.09 (12:00–19:00) is 5.25 h here, the sheet implies 5.5.
   assert.equal(m.payHours, 239.375);
   assert.equal(Math.round(m.pay), Math.round(239.375 * 70000 / 225));
