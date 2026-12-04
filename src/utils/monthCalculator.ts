@@ -1,4 +1,4 @@
-import { DayBreakdown, Holiday, MonthlyCalculationResult, UserSettings, WeeklyBreakdown } from '../types/salary';
+import { Holiday, MonthlyCalculationResult, UserSettings, WeeklyBreakdown } from '../types/salary';
 import { AttendanceConfig, AttendanceRecord } from '../types/attendance';
 import { calculateAttendanceMonth, toDateStr } from './attendanceCalculator';
 
@@ -74,27 +74,4 @@ export function computeMonth(year: number, month: number, input: MonthInputs, no
     mode: 'attendance',
     attendance: att,
   };
-}
-
-/** Per-day rows of the month for the CSV / PDF exports. */
-export function dayBreakdownsForMonth(result: MonthlyCalculationResult): DayBreakdown[] {
-  const att = result.attendance;
-  if (!att) return [];
-  return att.weeks
-    .flatMap((w) => w.days)
-    .filter((d) => d.date.startsWith(att.monthPrefix))
-    .map((d) => ({
-      date: d.date,
-      dayOfWeek: d.dayOfWeek,
-      isHoliday: d.isHoliday,
-      holidayName: d.holidayName,
-      defaultScheduledHours: d.scheduledHours,
-      actualWeekdayHoursWorked: d.payHours,
-      delayHours: d.status === 'work' && d.scheduled && !d.isHalfDay ? Math.max(0, Math.round((d.scheduledHours - d.workedHours) * 100) / 100) : 0,
-      absenceDays: d.status === 'absent' ? 1 : 0,
-      weekdayOvertimeHours: d.eveningHours,
-      saturdayOvertimeHours: 0,
-      sundayHolidayOvertimeHours: 0,
-      flatOvertimeHours: 0,
-    }));
 }

@@ -11,7 +11,6 @@ import IncomeDashboard from '../components/income/IncomeDashboard';
 import { Settings as SettingsIcon, Sun, Moon, CalendarDays, Plus, HelpCircle, HardDrive, Download, LogOut, FileText, TrendingUp, Layers, ChevronLeft, ChevronRight } from 'lucide-react';
 import AttendancePanel from '../components/AttendancePanel';
 import AttendanceDayModal from '../components/AttendanceDayModal';
-import { dayBreakdownsForMonth } from '../utils/monthCalculator';
 import { exportMonthToCSV } from '../utils/csvExporter';
 import { exportMonthToPDF } from '../utils/pdfExporter';
 import { ReportLang } from '../utils/translations';
@@ -42,8 +41,7 @@ export default function Home() {
   const [exportLang, setExportLang] = useState<ReportLang>('ar');
 
   const handleExportCSV = () => {
-    const dayBreakdowns = dayBreakdownsForMonth(calculationResult);
-    exportMonthToCSV(year, month, months[month], settings, calculationResult, dayBreakdowns, exportLang);
+    exportMonthToCSV(year, month, calculationResult, attendanceConfig, exportLang, { balance: cumulativeBalance });
   };
 
   const handleExportPDF = () => {
