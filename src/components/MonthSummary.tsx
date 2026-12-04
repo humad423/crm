@@ -2,6 +2,8 @@
 
 import React from 'react';
 import { useSalary } from '../context/SalaryContext';
+import { AlertTriangle } from 'lucide-react';
+import { fmtHours } from './AttendanceDayModal';
 
 const money = (v: number) =>
   new Intl.NumberFormat('en-US', { style: 'currency', currency: 'TRY', maximumFractionDigits: 0 }).format(v);
@@ -29,6 +31,8 @@ export default function MonthSummary() {
   if (!att) return null;
 
   const holidays = att.holidayPayHours + att.leavePayHours;
+  // The running week, if it is already short of the weekly hours.
+  const missingWeek = att.weeks.find((w) => w.pending && w.missingHours > 0);
   const balanceLabel = cumulativeBalance > 0 ? 'مستحق لك' : cumulativeBalance < 0 ? 'مستحق عليك' : 'مسدّد';
   const balanceColor =
     cumulativeBalance > 0
@@ -86,6 +90,16 @@ export default function MonthSummary() {
         />
         {holidays > 0 && <Stat label="عطل وإجازات" tone="emerald" value={<span dir="ltr">{num(holidays)}</span>} />}
       </div>
+
+      {missingWeek && (
+        <p className="mt-3 flex items-start gap-2 text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 rounded-xl p-2.5">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>
+            هالأسبوع (<bdi dir="ltr">{missingWeek.label}</bdi>) ناقصك {fmtHours(missingWeek.missingHours)}، حتى لو كمّلت باقي الأيام عادي.
+            حاول تعوّضهم قبل الأحد، وإلا ما بينحسب الأحد.
+          </span>
+        </p>
+      )}
 
       {attendanceLoadError && (
         <p className="mt-3 text-xs font-bold text-rose-600 bg-rose-50 dark:bg-rose-950/30 rounded-xl p-2.5">

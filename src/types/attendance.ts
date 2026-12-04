@@ -118,5 +118,9 @@ export interface AttendanceWeekResult {
   sundayPayHours: number;
   /** Week not finished yet: Sunday not decided. */
   pending: boolean;
+  /** Unfinished week: hours so far plus the normal hours of the days still to come. */
+  projectedHours: number;
+  /** Unfinished week: hours already missing that must be made up before Sunday (0 when on track). */
+  missingHours: number;
   lateMinutes: number;
 }

@@ -4,6 +4,7 @@ import React from 'react';
 import { useSalary } from '../context/SalaryContext';
 import { AttendanceDayResult, AttendanceWeekResult } from '../types/attendance';
 import { fmtHours } from './AttendanceDayModal';
+import { AlertTriangle } from 'lucide-react';
 
 interface Props {
   onSelectDate: (dateStr: string) => void;
@@ -56,7 +57,9 @@ function WeekCard({
   const sundayNextMonth = !week.sunday.startsWith(monthPrefix);
 
   let status: { text: string; cls: string };
-  if (week.pending) status = { text: short > 0.001 ? `باقي ${fmtHours(short)}` : 'كامل لهلق', cls: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300' };
+  if (week.pending && week.missingHours > 0)
+    status = { text: `ناقص ${fmtHours(week.missingHours)}`, cls: 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300' };
+  else if (week.pending) status = { text: short > 0.001 ? `باقي ${fmtHours(short)}` : 'كامل لهلق', cls: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300' };
   else if (week.sundayLost) status = { text: `راح الأحد · ناقص ${fmtHours(week.shortHours)}`, cls: 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300' };
   else if (week.sundayPaid) status = { text: 'الأحد مدفوع', cls: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300' };
   else status = { text: 'قبل التسجيل', cls: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400' };
@@ -79,6 +82,14 @@ function WeekCard({
             {num(week.weekHours)} / {week.targetHours}
           </span>
         </div>
+        {week.pending && week.missingHours > 0 && (
+          <p className="flex items-start gap-1.5 text-[11px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 rounded-lg px-2 py-1.5 mt-2">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
+            <span>
+              ناقصك {fmtHours(week.missingHours)} بهالأسبوع حتى لو كمّلت باقي الأيام عادي. عوّضهم قبل الأحد وإلا بيروح الأحد.
+            </span>
+          </p>
+        )}
         {(week.overtimeHours > 0 || sundayNextMonth) && (
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">
             {week.overtimeHours > 0 && (

@@ -337,6 +337,10 @@ export function computeWeek(
   }
   const shortHours = round2(Math.max(0, targetHours - weekHours));
 
+  // Days still to come (today included) are expected to follow the schedule; what is missing even then has to be made up.
+  const projectedHours = round2(weekHours + sum((d) => (d.future && !d.record && d.scheduled ? d.scheduledHours : 0)));
+  const missingHours = pending ? round2(Math.max(0, targetHours - projectedHours)) : 0;
+
   const sundayEarned = config.sundayRule === 'factory' ? weekHours + EPS >= targetHours : absentDays === 0;
   // The Sunday is decided once the week is over; a week that starts before the first recorded day earns it only by hours.
   const sundayPaid = !pending && sundayEarned && sunday >= config.startDate;
@@ -361,6 +365,8 @@ export function computeWeek(
     sundayLost,
     sundayPayHours: sundayPaid ? config.paidDayHours : 0,
     pending,
+    projectedHours,
+    missingHours,
     lateMinutes: days.reduce((t, d) => t + d.lateMinutes, 0),
   };
 }

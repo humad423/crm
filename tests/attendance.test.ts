@@ -187,3 +187,23 @@ test('breaks typed by hand replace the automatic evening meal', () => {
   const none = day({ id: 'c', date: '2026-09-26', status: 'work', clockIn: '12:00', clockOut: '19:00', breakMinutes: 0 });
   assert.equal(none.workedHours, 7);
 });
+
+test('an unfinished week warns about hours already missing', () => {
+  const recs = new Map<string, AttendanceRecord>([
+    ['2026-12-01', { id: 't', date: '2026-12-01', status: 'work', clockIn: '07:30', clockOut: '16:00' }], // left early
+    ['2026-12-02', { id: 'w', date: '2026-12-02', status: 'work', clockIn: '09:30', clockOut: '18:00' }], // came late
+  ]);
+  const tue = day(recs.get('2026-12-01')!).workedHours;
+  const wed = day(recs.get('2026-12-02')!).workedHours;
+  // Thursday 3 December: Monday assumed 9 h, Thursday and Friday still to come at 9 h each.
+  const w = computeWeek('2026-11-30', cfg, recs, holidayMap, '2026-12-03');
+  assert.equal(w.pending, true);
+  assert.equal(w.projectedHours, 9 + tue + wed + 9 + 9);
+  assert.equal(w.missingHours, 18 - tue - wed);
+  assert.ok(w.missingHours > 0);
+  // Working the Saturday makes it up.
+  recs.set('2026-12-05', { id: 's', date: '2026-12-05', status: 'work', clockIn: '08:00', clockOut: '18:00' });
+  assert.equal(computeWeek('2026-11-30', cfg, recs, holidayMap, '2026-12-03').missingHours, 0);
+  // A finished week has nothing left to make up.
+  assert.equal(computeWeek('2026-11-30', cfg, recs, holidayMap, '2026-12-10').missingHours, 0);
+});
