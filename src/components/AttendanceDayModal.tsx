@@ -127,7 +127,7 @@ function DayForm({ dateStr, onClose }: { dateStr: string; onClose: () => void })
 
         {beforeStart && (
           <p className="mb-4 text-xs font-bold text-amber-700 bg-amber-50 dark:bg-amber-950/30 rounded-xl p-2.5">
-            هاليوم قبل بداية التسجيل ({attendanceConfig.startDate})، فما بينحسب. فيك تغيّر تاريخ البداية من الإعدادات.
+            هاليوم قبل بداية التسجيل ({attendanceConfig.startDate}). إذا سجّلته، ساعاته بتنحسب بأسبوعه (لحتى يتقرر الأحد)، بس أجره تابع للشهر القديم وما بيدخل بالرصيد.
           </p>
         )}
 

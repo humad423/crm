@@ -350,7 +350,7 @@ export default function Home() {
       <footer className="mt-auto py-6 border-t border-slate-100 dark:border-slate-900/60 bg-white dark:bg-slate-950 transition-colors text-center text-xs text-slate-400 dark:text-slate-600">
         <div className="max-w-7xl mx-auto px-4 flex items-center justify-center gap-2">
           <HardDrive className="w-3.5 h-3.5" />
-          <span>يتم حفظ جميع البيانات محلياً في متصفحك (LocalStorage).</span>
+          <span>بياناتك محفوظة بحسابك (Supabase)، وما حدا غيرك بيقدر يشوفها.</span>
         </div>
       </footer>
 

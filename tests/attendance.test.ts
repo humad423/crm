@@ -146,6 +146,16 @@ test('days before the first recorded day count nothing', () => {
   assert.equal(w.days[0].payHours, 0);
 });
 
+test('a recorded day before the start counts toward its week', () => {
+  const rec = { id: 'x', date: '2026-08-31', status: 'work' as const, clockIn: '07:30', clockOut: '18:00' };
+  const w = computeWeek('2026-08-31', cfg, new Map([[rec.date, rec]]), holidayMap, LATER);
+  assert.equal(w.days[0].status, 'work');
+  assert.equal(w.days[0].workedHours, 9);
+  assert.equal(w.days[1].assumed, true);
+  assert.equal(w.weekHours, 45);
+  assert.equal(w.sundayPaid, true);
+});
+
 test('a week that has not ended is pending', () => {
   const w = computeWeek('2026-11-30', cfg, new Map(), holidayMap, '2026-12-04');
   assert.equal(w.pending, true);

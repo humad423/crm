@@ -214,7 +214,8 @@ export function computeDay(
     overDailyLimit: false,
   };
 
-  if (date < config.startDate) return { ...base, status: 'before' };
+  // Before the start nothing is assumed; a day recorded there still counts toward its week (e.g. the Monday of the first week).
+  if (date < config.startDate && !record) return { ...base, status: 'before' };
 
   // A public holiday on a workday is paid as a day and counts as worked toward the week.
   const holidayCredit = isHoliday && scheduled;
