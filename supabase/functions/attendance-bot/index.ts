@@ -1,4 +1,4 @@
-// Telegram attendance bot: n8n forwards each Telegram update here.
+// Telegram attendance bot: Telegram posts each update to an n8n Webhook node, which forwards it here.
 // Text or voice → Gemini understands it → the bot shows the changes with confirm / cancel buttons →
 // on confirm the changes are written through the bot_* database functions (anon key + BOT_SECRET,
 // never the service_role key).
@@ -40,6 +40,8 @@ async function sha256Hex(text: string) {
 
 /** One-time code for linking the Telegram chat: /start <code>. */
 const linkCode = async () => (await sha256Hex(`${BOT_SECRET}:link`)).slice(0, 12);
+/** Token Telegram sends with every update (X-Telegram-Bot-Api-Secret-Token); n8n passes it on. */
+const telegramToken = async () => (await sha256Hex(`${BOT_SECRET}:telegram`)).slice(0, 48);
 
 function todayInTz(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -339,6 +341,26 @@ async function handleCallback(cb: Record<string, any>) {
   }
 }
 
+// ── Setup ─────────────────────────────────────────────────────────────────────
+
+/** Point the Telegram bot at the n8n webhook. Done from here because n8n may not reach Telegram. */
+async function setupWebhook(url: string) {
+  if (!/^https:\/\//.test(url)) throw new Error("webhook url must start with https://");
+  await telegram("setWebhook", {
+    url,
+    secret_token: await telegramToken(),
+    allowed_updates: ["message", "callback_query"],
+    drop_pending_updates: true,
+  });
+  const me = await telegram("getMe", {});
+  const info = await telegram("getWebhookInfo", {});
+  return {
+    bot_username: me.username,
+    link: `https://t.me/${me.username}?start=${await linkCode()}`,
+    webhook: { url: info.url, pending_update_count: info.pending_update_count, last_error_message: info.last_error_message ?? null },
+  };
+}
+
 // ── Entry ─────────────────────────────────────────────────────────────────────
 
 Deno.serve(async (req) => {
@@ -347,8 +369,18 @@ Deno.serve(async (req) => {
   const missing = ["TELEGRAM_BOT_TOKEN", "GEMINI_API_KEY"].filter((k) => !Deno.env.get(k));
   if (missing.length) return json({ ok: false, error: `missing secrets: ${missing.join(", ")}` }, 500);
 
-  // n8n's Telegram Trigger passes the update itself; accept {update: …} or {body: …} wrappers too.
   const raw = await req.json().catch(() => ({}));
+  if (typeof raw.setup_webhook === "string") {
+    try {
+      return json({ ok: true, ...(await setupWebhook(raw.setup_webhook)) });
+    } catch (err) {
+      return json({ ok: false, error: String((err as Error).message) }, 200);
+    }
+  }
+
+  // Updates must carry the token Telegram was given in setWebhook (forwarded by n8n).
+  if (req.headers.get("x-telegram-secret") !== (await telegramToken())) return json({ ok: false, error: "not from telegram" }, 401);
+  // n8n forwards the update itself; accept {update: …} or {body: …} wrappers too.
   const update = raw.update ?? raw.body ?? raw;
   const chatId = Number(update.message?.chat?.id ?? update.callback_query?.message?.chat?.id);
 

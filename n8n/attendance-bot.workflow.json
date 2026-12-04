@@ -3,15 +3,19 @@
   "nodes": [
     {
       "parameters": {
-        "updates": ["message", "callback_query"],
-        "additionalFields": {}
+        "httpMethod": "POST",
+        "path": "attendance-bot-fee0333d49c81583",
+        "options": {}
       },
-      "id": "7c1f3a52-1b6e-4d0a-9a7e-3f2d8e6b1a01",
+      "id": "d9237b24-9e7b-40ba-843d-d72c87682d76",
       "name": "رسالة تليجرام",
-      "type": "n8n-nodes-base.telegramTrigger",
-      "typeVersion": 1.2,
-      "position": [0, 0],
-      "webhookId": "b3e9d0c4-5f7a-4c21-8e6d-2a9f1c7b4e02"
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "97c1f3f7-f75e-4855-9d47-d1fab5aa0a13"
     },
     {
       "parameters": {
@@ -19,23 +23,43 @@
         "url": "https://opbahitntekzogdrdhcc.supabase.co/functions/v1/attendance-bot",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-telegram-secret",
+              "value": "={{ $json.headers['x-telegram-bot-api-secret-token'] || '' }}"
+            }
+          ]
+        },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json) }}",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
         "options": {
           "timeout": 120000
         }
       },
-      "id": "4a8d2e71-9c3b-4f60-b1d5-6e0a7f9c2b03",
+      "id": "101d0671-e30e-4d04-a3f6-8b336f04cea6",
       "name": "بوت الدوام (Supabase)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [260, 0]
+      "position": [
+        260,
+        0
+      ]
     }
   ],
   "connections": {
     "رسالة تليجرام": {
-      "main": [[{ "node": "بوت الدوام (Supabase)", "type": "main", "index": 0 }]]
+      "main": [
+        [
+          {
+            "node": "بوت الدوام (Supabase)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
