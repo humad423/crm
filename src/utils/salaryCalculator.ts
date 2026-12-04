@@ -354,6 +354,29 @@ export function calculateWeeklyEqualization(
 }
 
 /**
+ * Elapsed accounting days and earned base salary for a month (past: all 30, future: 0,
+ * current: only days that have ended — today counts from 19:00).
+ */
+export function getMonthAccrual(year: number, month: number, baseSalary: number, now: Date = new Date()) {
+  const realYear = now.getFullYear();
+  const realMonth = now.getMonth();
+  const realDay = now.getDate();
+  const isPastMonth = year < realYear || (year === realYear && month < realMonth);
+  const isFutureMonth = year > realYear || (year === realYear && month > realMonth);
+  const isCurrentMonth = year === realYear && month === realMonth;
+
+  let completedDays = 30;
+  if (isFutureMonth) {
+    completedDays = 0;
+  } else if (isCurrentMonth) {
+    const daysEnded = now.getHours() >= 19 ? realDay : Math.max(0, realDay - 1);
+    completedDays = Math.min(30, daysEnded);
+  }
+  const earnedBaseSalary = isPastMonth ? baseSalary : completedDays * (baseSalary / 30);
+  return { isPastMonth, isCurrentMonth, isFutureMonth, completedDays, earnedBaseSalary, realDay };
+}
+
+/**
  * Computes the final salary breakdown for the month
  */
 export function calculateMonthlySalary(
@@ -377,30 +400,7 @@ export function calculateMonthlySalary(
   const dailyWage = baseSalary / 30;
   const regularHourlyWage = baseSalary / 225;
 
-  // Determine month temporal status (past, current, future)
-  const now = new Date();
-  const realYear = now.getFullYear();
-  const realMonth = now.getMonth(); // 0-based
-  const realDay = now.getDate();
-
-  const isPastMonth = year < realYear || (year === realYear && month < realMonth);
-  const isFutureMonth = year > realYear || (year === realYear && month > realMonth);
-  const isCurrentMonth = year === realYear && month === realMonth;
-
-  // Accrual / ended days calculation:
-  // - For past months: all 30 accounting days are completed.
-  // - For future months: 0 days have occurred.
-  // - For current month: only days that have ended count (realDay - 1, or realDay if after working hours >= 19:00).
-  let completedDays = 30;
-  if (isFutureMonth) {
-    completedDays = 0;
-  } else if (isCurrentMonth) {
-    const currentHour = now.getHours();
-    const daysEnded = currentHour >= 19 ? realDay : Math.max(0, realDay - 1);
-    completedDays = Math.min(30, daysEnded);
-  }
-
-  const earnedBaseSalary = isPastMonth ? baseSalary : completedDays * dailyWage;
+  const { isCurrentMonth, isFutureMonth, completedDays, earnedBaseSalary, realDay } = getMonthAccrual(year, month, baseSalary);
 
   // 2. Generate daily breakdown & perform weekly calculations using resolved dailyHours
   const dayBreakdowns = generateMonthlyBreakdown(year, month, settings, exceptions, holidays, dailyHours);

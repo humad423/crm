@@ -1,5 +1,4 @@
 import { DayBreakdown, MonthlyCalculationResult, UserSettings, ExceptionEvent, Payment, Holiday } from '../types/salary';
-import { calculateMonthlySalary } from './salaryCalculator';
 import { ReportLang, reportTranslations } from './translations';
 import { escapeHtml } from './escape';
 
@@ -338,10 +337,7 @@ export function exportMonthToPDF(
 export function exportRangeToPDF(
   startDateStr: string,
   endDateStr: string,
-  settings: UserSettings,
-  exceptions: ExceptionEvent[],
-  holidays: Holiday[],
-  monthlySalaries: { [key: string]: number },
+  computeMonthFor: (year: number, month: number) => MonthlyCalculationResult,
   payments: Payment[],
   lang: ReportLang = 'ar'
 ) {
@@ -380,14 +376,7 @@ export function exportRangeToPDF(
   let monthlyRowsHtml = '';
 
   monthsInRange.forEach(({ year, month }) => {
-    const key = `${year}-${month}`;
-    const customSalary = monthlySalaries[key];
-    const monthExceptions = exceptions.filter((e) => {
-      const [ey, em] = e.date.split('-').map(Number);
-      return ey === year && (em - 1) === month;
-    });
-    
-    const monthRes = calculateMonthlySalary(year, month, settings, monthExceptions, holidays, customSalary);
+    const monthRes = computeMonthFor(year, month);
     const monthDeductions = monthRes.totalAbsenceDeduction + monthRes.totalDelayDeduction;
     
     rangeBaseSalary += monthRes.baseSalary;

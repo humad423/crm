@@ -2,7 +2,10 @@
 
 import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
 import { UserSettings, ExceptionEvent, Holiday, MonthlyCalculationResult, Payment, WorkSchedulePeriod } from '../types/salary';
-import { calculateMonthlySalary, getScheduleForMonth } from '../utils/salaryCalculator';
+import { getScheduleForMonth } from '../utils/salaryCalculator';
+import { AttendanceConfig, AttendanceRecord } from '../types/attendance';
+import { DEFAULT_ATTENDANCE_CONFIG, normalizeAttendanceConfig } from '../utils/attendanceCalculator';
+import { computeMonth, MonthInputs } from '../utils/monthCalculator';
 import { supabase } from '../utils/supabaseClient';
 import { User } from '@supabase/supabase-js';
 
@@ -45,6 +48,15 @@ interface SalaryContextType {
   cumulativeBalance: number;
   cumulativeTotalEarned: number;
   cumulativeTotalPaid: number;
+  // Daily attendance
+  attendanceConfig: AttendanceConfig;
+  attendanceRecords: AttendanceRecord[];
+  attendanceLoadError: string | null;
+  saveAttendanceRecord: (record: Omit<AttendanceRecord, 'id'>) => Promise<boolean>;
+  deleteAttendanceRecord: (date: string) => Promise<boolean>;
+  updateAttendanceConfig: (patch: Partial<AttendanceConfig>) => Promise<boolean>;
+  /** Everything a month calculation needs (for exports of other months). */
+  monthInputs: MonthInputs;
 }
 
 const defaultSettings: UserSettings = {
@@ -57,6 +69,23 @@ const defaultSettings: UserSettings = {
 };
 
 const SalaryContext = createContext<SalaryContextType | undefined>(undefined);
+
+const hhmm = (t: string | null | undefined) => (t ? String(t).slice(0, 5) : undefined);
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function mapAttendanceRow(r: any): AttendanceRecord {
+  return {
+    id: r.id,
+    date: r.date,
+    status: r.status,
+    clockIn: hhmm(r.clock_in),
+    clockOut: hhmm(r.clock_out),
+    breakMinutes: r.break_minutes === null || r.break_minutes === undefined ? undefined : Number(r.break_minutes),
+    eveningIn: hhmm(r.evening_in),
+    eveningOut: hhmm(r.evening_out),
+    note: r.note || undefined,
+  };
+}
 
 export function SalaryProvider({ children }: { children: ReactNode }) {
   const [year, setYear] = useState<number>(() => new Date().getFullYear());
@@ -79,6 +108,9 @@ export function SalaryProvider({ children }: { children: ReactNode }) {
   };
   const [payments, setPayments] = useState<Payment[]>([]);
   const [schedulePeriods, setSchedulePeriods] = useState<WorkSchedulePeriod[]>([]);
+  const [attendanceConfig, setAttendanceConfig] = useState<AttendanceConfig>(DEFAULT_ATTENDANCE_CONFIG);
+  const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
+  const [attendanceLoadError, setAttendanceLoadError] = useState<string | null>(null);
 
   // Surfaces failed database writes instead of silently pretending they were saved.
   const reportDbError = (action: string, error: { message?: string } | null | undefined): boolean => {
@@ -235,6 +267,20 @@ export function SalaryProvider({ children }: { children: ReactNode }) {
       } else {
         setSchedulePeriods([]);
       }
+
+      // F. Daily attendance (config + day records)
+      const [{ data: cfgRow, error: cfgErr }, { data: dayRows, error: daysErr }] = await Promise.all([
+        supabase.from('attendance_config').select('config').eq('user_id', userId).maybeSingle(),
+        supabase.from('attendance_days').select('*').eq('user_id', userId).order('date', { ascending: true }),
+      ]);
+      if (cfgErr || daysErr) {
+        console.error('Failed to load attendance:', cfgErr || daysErr);
+        setAttendanceLoadError((cfgErr || daysErr)?.message ?? 'unknown');
+      } else {
+        setAttendanceLoadError(null);
+      }
+      setAttendanceConfig(normalizeAttendanceConfig(cfgRow?.config as Partial<AttendanceConfig> | undefined));
+      setAttendanceRecords((dayRows || []).map(mapAttendanceRow));
     } catch (err) {
       console.error('Error fetching user data:', err);
     }
@@ -544,6 +590,8 @@ export function SalaryProvider({ children }: { children: ReactNode }) {
         supabase.from('monthly_salaries').delete().eq('user_id', user.id),
         supabase.from('payments').delete().eq('user_id', user.id),
         supabase.from('schedule_periods').delete().eq('user_id', user.id),
+        supabase.from('attendance_days').delete().eq('user_id', user.id),
+        supabase.from('attendance_config').delete().eq('user_id', user.id),
       ]);
       const deleteErr = results.find((r) => r.error)?.error;
       if (reportDbError('مسح البيانات', deleteErr)) {
@@ -566,6 +614,8 @@ export function SalaryProvider({ children }: { children: ReactNode }) {
     setMonthlySalaries({});
     setPayments([]);
     setSchedulePeriods([]);
+    setAttendanceRecords([]);
+    setAttendanceConfig(DEFAULT_ATTENDANCE_CONFIG);
 
     localStorage.removeItem('salary_schedule_periods');
     localStorage.removeItem('salary_settings');
@@ -808,12 +858,75 @@ export function SalaryProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  // ── Daily attendance ─────────────────────────────────────────────────────────
+  const saveAttendanceRecord = async (input: Omit<AttendanceRecord, 'id'>): Promise<boolean> => {
+    if (!user) {
+      setAttendanceRecords((prev) => [...prev.filter((r) => r.date !== input.date), { ...input, id: input.date }]);
+      return true;
+    }
+    const { data, error } = await supabase
+      .from('attendance_days')
+      .upsert(
+        {
+          user_id: user.id,
+          date: input.date,
+          status: input.status,
+          clock_in: input.clockIn || null,
+          clock_out: input.clockOut || null,
+          break_minutes: input.breakMinutes ?? null,
+          evening_in: input.eveningIn || null,
+          evening_out: input.eveningOut || null,
+          note: input.note || '',
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id,date' }
+      )
+      .select()
+      .single();
+    if (reportDbError('حفظ الدوام', error)) return false;
+    const saved = mapAttendanceRow(data);
+    setAttendanceRecords((prev) => [...prev.filter((r) => r.date !== saved.date), saved].sort((a, b) => a.date.localeCompare(b.date)));
+    return true;
+  };
+
+  const deleteAttendanceRecord = async (date: string): Promise<boolean> => {
+    if (user) {
+      const { error } = await supabase.from('attendance_days').delete().eq('user_id', user.id).eq('date', date);
+      if (reportDbError('حذف الدوام', error)) return false;
+    }
+    setAttendanceRecords((prev) => prev.filter((r) => r.date !== date));
+    return true;
+  };
+
+  const updateAttendanceConfig = async (patch: Partial<AttendanceConfig>): Promise<boolean> => {
+    const previous = attendanceConfig;
+    const next = normalizeAttendanceConfig({ ...attendanceConfig, ...patch });
+    setAttendanceConfig(next);
+    if (!user) return true;
+    const { error } = await supabase
+      .from('attendance_config')
+      .upsert({ user_id: user.id, config: next, updated_at: new Date().toISOString() });
+    if (reportDbError('إعدادات الدوام', error)) {
+      setAttendanceConfig(previous);
+      return false;
+    }
+    return true;
+  };
+
   // Calculate salary breakdowns for selected month
   // Inject schedulePeriods into settings so the calculator can resolve the active schedule
   const settingsWithSchedule: UserSettings = { ...settings, schedulePeriods };
   const activeSchedule = getScheduleForMonth(year, month, settingsWithSchedule);
   const customSalary = monthlySalaries[`${year}-${month}`];
-  const rawResult = calculateMonthlySalary(year, month, settingsWithSchedule, exceptions, holidays, customSalary);
+  const monthInputs: MonthInputs = {
+    settings: settingsWithSchedule,
+    exceptions,
+    holidays,
+    monthlySalaries,
+    attendanceConfig,
+    attendanceRecords,
+  };
+  const rawResult = computeMonth(year, month, monthInputs);
 
   const currentMonthPayments = payments.filter((p) => {
     const [pYear, pMonth] = p.date.split('-').map(Number);
@@ -858,6 +971,10 @@ export function SalaryProvider({ children }: { children: ReactNode }) {
     const [py, pm] = p.date.split('-').map(Number);
     considerStart(py, pm - 1);
   });
+  attendanceRecords.forEach((r) => {
+    const [ay, am] = r.date.split('-').map(Number);
+    considerStart(ay, am - 1);
+  });
   Object.keys(monthlySalaries).forEach((key) => {
     const [sy, sm] = key.split('-').map(Number);
     considerStart(sy, sm);
@@ -867,14 +984,7 @@ export function SalaryProvider({ children }: { children: ReactNode }) {
   let cy = startYear;
   let cm = startMonth;
   while (cy < realYear || (cy === realYear && cm <= realMonth)) {
-    const loopYear = cy;
-    const loopMonth = cm;
-    const monthExceptions = exceptions.filter((e) => {
-      const [ey, em] = e.date.split('-').map(Number);
-      return ey === loopYear && (em - 1) === loopMonth;
-    });
-    const customMonthlySalary = monthlySalaries[`${loopYear}-${loopMonth}`];
-    const monthResult = calculateMonthlySalary(loopYear, loopMonth, settingsWithSchedule, monthExceptions, holidays, customMonthlySalary);
+    const monthResult = computeMonth(cy, cm, monthInputs);
     cumulativeTotalEarned += monthResult.netSalary;
     cm++;
     if (cm > 11) {
@@ -925,6 +1035,13 @@ export function SalaryProvider({ children }: { children: ReactNode }) {
         cumulativeBalance,
         cumulativeTotalEarned,
         cumulativeTotalPaid,
+        attendanceConfig,
+        attendanceRecords,
+        attendanceLoadError,
+        saveAttendanceRecord,
+        deleteAttendanceRecord,
+        updateAttendanceConfig,
+        monthInputs,
       }}
     >
       {children}

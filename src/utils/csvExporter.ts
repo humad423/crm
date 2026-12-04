@@ -1,5 +1,4 @@
 import { DayBreakdown, MonthlyCalculationResult, UserSettings, ExceptionEvent, Payment, Holiday } from '../types/salary';
-import { calculateMonthlySalary } from './salaryCalculator';
 import { ReportLang, reportTranslations } from './translations';
 import { csvCell } from './escape';
 
@@ -85,10 +84,7 @@ export function exportMonthToCSV(
 export function exportRangeToCSV(
   startDateStr: string,
   endDateStr: string,
-  settings: UserSettings,
-  exceptions: ExceptionEvent[],
-  holidays: Holiday[],
-  monthlySalaries: { [key: string]: number },
+  computeMonthFor: (year: number, month: number) => MonthlyCalculationResult,
   payments: Payment[],
   lang: ReportLang = 'ar'
 ) {
@@ -118,14 +114,7 @@ export function exportRangeToCSV(
   const monthRows: string[] = [];
 
   monthsInRange.forEach(({ year, month }) => {
-    const key = `${year}-${month}`;
-    const customSalary = monthlySalaries[key];
-    const monthExceptions = exceptions.filter((e) => {
-      const [ey, em] = e.date.split('-').map(Number);
-      return ey === year && (em - 1) === month;
-    });
-    
-    const monthRes = calculateMonthlySalary(year, month, settings, monthExceptions, holidays, customSalary);
+    const monthRes = computeMonthFor(year, month);
     const monthDeductions = monthRes.totalAbsenceDeduction + monthRes.totalDelayDeduction;
     
     rangeBaseSalary += monthRes.baseSalary;

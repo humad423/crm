@@ -16,6 +16,7 @@ export default function MetricCards() {
   const totalDeductions = calculationResult.totalAbsenceDeduction + calculationResult.totalDelayDeduction;
   const totalOvertimeHours = calculationResult.overtime1xHours + calculationResult.overtime1_5xHours + calculationResult.overtime2xHours;
 
+  const att = calculationResult.mode === 'attendance' ? calculationResult.attendance : undefined;
   const isCustomSalary = calculationResult.customMonthSalary !== undefined;
   const remaining = cumulativeBalance;
   
@@ -49,24 +50,34 @@ export default function MetricCards() {
     {
       title: 'إجمالي الخصومات',
       value: formatCurrency(totalDeductions),
-      description: `${calculationResult.totalAbsenceDays} غياب | ${calculationResult.totalDelayHours} ساعة تأخير`,
+      description: att
+        ? `${att.sundaysDeducted} أحد مخصوم | ${att.shortHours} ساعة ناقصة`
+        : `${calculationResult.totalAbsenceDays} غياب | ${calculationResult.totalDelayHours} ساعة تأخير`,
       icon: ArrowDownCircle,
       colorClass: 'from-rose-500/10 to-red-500/10 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/30',
       gradient: 'from-rose-500 to-red-600',
       detailBreakdown: (
         <div className="text-xs mt-1 text-rose-500/80 font-medium">
-          غياب: {formatCurrency(calculationResult.totalAbsenceDeduction)} / تأخير: {formatCurrency(calculationResult.totalDelayDeduction)}
+          {att ? 'الأحد' : 'غياب'}: {formatCurrency(calculationResult.totalAbsenceDeduction)} / {att ? 'نقص' : 'تأخير'}: {formatCurrency(calculationResult.totalDelayDeduction)}
         </div>
       )
     },
     {
       title: 'مستحقات الإضافي',
       value: formatCurrency(calculationResult.totalOvertimePay),
-      description: `${totalOvertimeHours.toFixed(1)} ساعة عمل إضافية`,
+      description: att
+        ? `${att.overtimeHours.toFixed(1)} ساعة فوق ${calculationResult.weeklyBreakdowns[0]?.expectedHours ?? 45} | مسائي ${att.eveningHours.toFixed(1)}س`
+        : `${totalOvertimeHours.toFixed(1)} ساعة عمل إضافية`,
       icon: ArrowUpCircle,
       colorClass: 'from-emerald-500/10 to-teal-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900/30',
       gradient: 'from-emerald-500 to-teal-600',
       detailBreakdown: (
+        att ? (
+        <div className="text-xs mt-1 text-emerald-500/80 font-medium flex gap-2">
+          <span>1.5x: {att.overtimeHours.toFixed(1)}س</span>
+          {att.holidayWorkedHours > 0 && <span>عطلة رسمية: {att.holidayWorkedHours.toFixed(1)}س</span>}
+        </div>
+        ) :
         <div className="text-xs mt-1 text-emerald-500/80 font-medium flex gap-2">
           <span>1x: {calculationResult.overtime1xHours.toFixed(1)}س</span>
           <span>1.5x: {calculationResult.overtime1_5xHours.toFixed(1)}س</span>

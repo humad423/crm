@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useSalary } from '../context/SalaryContext';
 import { Settings, Info, RefreshCw, X, ShieldAlert, Check, Calendar, FileText, Download, Clock, Plus, Pencil, Trash2 } from 'lucide-react';
 import { exportRangeToCSV } from '../utils/csvExporter';
+import { computeMonth } from '../utils/monthCalculator';
+import AttendanceSettings from './AttendanceSettings';
 import { exportRangeToPDF } from '../utils/pdfExporter';
 import { ReportLang } from '../utils/translations';
 import { WorkSchedulePeriod } from '../types/salary';
@@ -26,6 +28,7 @@ export default function SettingsPanel({ isOpen, onClose }: SettingsPanelProps) {
     holidays,
     payments,
     schedulePeriods,
+    monthInputs,
     addSchedulePeriod,
     updateSchedulePeriod,
     deleteSchedulePeriod,
@@ -339,11 +342,13 @@ export default function SettingsPanel({ isOpen, onClose }: SettingsPanelProps) {
                   </p>
                 </div>
 
-                {/* Schedule Periods Section */}
+                <AttendanceSettings />
+
+                {/* Schedule Periods Section (old exceptions model, months before the daily attendance start) */}
                 <div className="border-t border-slate-150 dark:border-slate-800 pt-6 space-y-4">
                   <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2">
                     <Clock className="w-4 h-4 text-indigo-500" />
-                    جداول الدوام
+                    جداول الدوام (الأشهر القديمة قبل الدوام اليومي)
                   </h4>
                   <p className="text-[10px] text-slate-400 dark:text-slate-500 leading-relaxed">
                     حدد فترات الدوام المختلفة مع تاريخ البداية لكل فترة. الحساب التلقائي للساعات ونسبة الإضافي تعتمد على الجدول الساري في كل شهر.
@@ -564,7 +569,7 @@ export default function SettingsPanel({ isOpen, onClose }: SettingsPanelProps) {
                   <div className="flex gap-3">
                     <button
                       type="button"
-                      onClick={() => exportRangeToCSV(reportStart, reportEnd, settings, exceptions, holidays, monthlySalaries, payments, reportLang)}
+                      onClick={() => exportRangeToCSV(reportStart, reportEnd, (y, m) => computeMonth(y, m, monthInputs), payments, reportLang)}
                       className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-750 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold transition-all shadow-sm"
                     >
                       <Download className="w-3.5 h-3.5" />
@@ -572,7 +577,7 @@ export default function SettingsPanel({ isOpen, onClose }: SettingsPanelProps) {
                     </button>
                     <button
                       type="button"
-                      onClick={() => exportRangeToPDF(reportStart, reportEnd, settings, exceptions, holidays, monthlySalaries, payments, reportLang)}
+                      onClick={() => exportRangeToPDF(reportStart, reportEnd, (y, m) => computeMonth(y, m, monthInputs), payments, reportLang)}
                       className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/30 dark:hover:bg-indigo-900/30 text-indigo-650 dark:text-indigo-400 rounded-xl text-xs font-bold transition-all border border-indigo-100 dark:border-indigo-900/30 shadow-sm"
                     >
                       <FileText className="w-3.5 h-3.5" />

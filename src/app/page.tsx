@@ -11,13 +11,18 @@ import AuthScreen from '../components/AuthScreen';
 import PaymentsLog from '../components/PaymentsLog';
 import IncomeDashboard from '../components/income/IncomeDashboard';
 import { Settings as SettingsIcon, Sun, Moon, CalendarDays, Plus, HelpCircle, HardDrive, Download, LogOut, FileText, TrendingUp, Layers } from 'lucide-react';
-import { generateMonthlyBreakdown } from '../utils/salaryCalculator';
+import AttendancePanel from '../components/AttendancePanel';
+import AttendanceDayModal from '../components/AttendanceDayModal';
+import { dayBreakdownsForMonth } from '../utils/monthCalculator';
+import { isAttendanceDate } from '../utils/attendanceCalculator';
+import { ExceptionEvent } from '../types/salary';
 import { exportMonthToCSV } from '../utils/csvExporter';
 import { exportMonthToPDF } from '../utils/pdfExporter';
 import { ReportLang } from '../utils/translations';
 
 export default function Home() {
-  const { year, month, setMonthYear, settings, exceptions, holidays, calculationResult, isInitialized, user, logout, cumulativeBalance, cumulativeTotalEarned, cumulativeTotalPaid } = useSalary();
+  const { year, month, setMonthYear, settings, exceptions, calculationResult, isInitialized, user, logout, cumulativeBalance, cumulativeTotalEarned, cumulativeTotalPaid, monthInputs, attendanceConfig, attendanceRecords } = useSalary();
+  const isAttendance = calculationResult.mode === 'attendance';
   const [activeTab, setActiveTabState] = useState<'salary' | 'income'>('salary');
 
   useEffect(() => {
@@ -42,13 +47,17 @@ export default function Home() {
   const [exportLang, setExportLang] = useState<ReportLang>('ar');
 
   const handleExportCSV = () => {
-    const dayBreakdowns = generateMonthlyBreakdown(year, month, settings, exceptions, holidays);
+    const dayBreakdowns = dayBreakdownsForMonth(year, month, monthInputs, calculationResult);
     exportMonthToCSV(year, month, months[month], settings, calculationResult, dayBreakdowns, exportLang);
   };
 
   const handleExportPDF = () => {
-    const dayBreakdowns = generateMonthlyBreakdown(year, month, settings, exceptions, holidays);
-    exportMonthToPDF(year, month, months[month], settings, calculationResult, dayBreakdowns, exceptions, exportLang, cumulativeBalance, cumulativeTotalEarned, cumulativeTotalPaid);
+    const dayBreakdowns = dayBreakdownsForMonth(year, month, monthInputs, calculationResult);
+    // Attendance notes are shown in the PDF notes column like the old exception notes.
+    const notes: ExceptionEvent[] = attendanceRecords
+      .filter((r) => r.note)
+      .map((r) => ({ id: r.id, date: r.date, type: 'delay', note: r.note }));
+    exportMonthToPDF(year, month, months[month], settings, calculationResult, dayBreakdowns, isAttendance ? notes : exceptions, exportLang, cumulativeBalance, cumulativeTotalEarned, cumulativeTotalPaid);
   };
 
   // Load and apply theme (Defaulting to light mode)
@@ -245,8 +254,8 @@ export default function Home() {
                     className="flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 sm:py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-md shadow-indigo-500/10 transition-all whitespace-nowrap flex-1 sm:flex-initial"
                   >
                     <Plus className="w-4 h-4" />
-                    <span className="hidden sm:inline">سجل حالة استثنائية اليوم</span>
-                    <span className="sm:hidden">سجل حالة</span>
+                    <span className="hidden sm:inline">{isAttendance ? 'سجّل دوام اليوم' : 'سجل حالة استثنائية اليوم'}</span>
+                    <span className="sm:hidden">{isAttendance ? 'دوام اليوم' : 'سجل حالة'}</span>
                   </button>
                 </div>
 
@@ -292,7 +301,7 @@ export default function Home() {
 
             {/* 2. Interactive Calendar and Weekly Equalization Panel */}
             <section aria-label="Monthly calendar and breakdowns" className="w-full min-w-0">
-              <SalaryCalendar onSelectDate={setSelectedDate} />
+              {isAttendance ? <AttendancePanel onSelectDate={setSelectedDate} /> : <SalaryCalendar onSelectDate={setSelectedDate} />}
             </section>
 
             {/* 3. Payments Registry Log */}
@@ -321,9 +330,18 @@ export default function Home() {
                 </div>
                 <div className="space-y-2">
                   <h3 className="font-bold text-slate-700 dark:text-slate-300">⚖️ قاعدة المقاصة الأسبوعية (Denkleştirme)</h3>
+                  {isAttendance ? (
+                  <p>
+                    بتنجمع ساعات الأسبوع كلها (العادي والمسائي والسبت). اللي فوق <strong>{attendanceConfig.weeklyHours} ساعة</strong> إضافي × {settings.multiplierWeekdaySat}.
+                    {attendanceConfig.sundayRule === 'factory'
+                      ? ' إذا الأسبوع أقل، بينخصم الأحد والساعات الناقصة (نظام المعمل).'
+                      : ' إذا الأسبوع أقل، بتنخصم الساعات الناقصة بس، والأحد بينخصم مع غياب يوم كامل.'}
+                  </p>
+                  ) : (
                   <p>
                     لا تُدفع علاوة الإضافي (1.5x أو 2x) إلا بعد استيفاء <strong>45 ساعة عمل أسبوعية</strong>. أي غياب أو تأخير خلال الأسبوع يُغظى أولاً بساعات العمل الإضافية أو عطلة نهاية الأسبوع وتُدفع بمعدل عادي (1x) لتعويض النقص.
                   </p>
+                  )}
                 </div>
               </div>
             </section>
@@ -335,7 +353,11 @@ export default function Home() {
       {/* Floating Action Panels */}
       <SettingsPanel isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
       
-      <ExceptionModal dateStr={selectedDate} onClose={() => setSelectedDate(null)} />
+      {selectedDate && isAttendanceDate(attendanceConfig, selectedDate) ? (
+        <AttendanceDayModal dateStr={selectedDate} onClose={() => setSelectedDate(null)} />
+      ) : (
+        <ExceptionModal dateStr={selectedDate} onClose={() => setSelectedDate(null)} />
+      )}
 
       {/* Footer */}
       <footer className="mt-auto py-6 border-t border-slate-100 dark:border-slate-900/60 bg-white dark:bg-slate-950 transition-colors text-center text-xs text-slate-400 dark:text-slate-600">

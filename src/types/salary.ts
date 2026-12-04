@@ -1,3 +1,5 @@
+import type { AttendanceMonthResult } from '../utils/attendanceCalculator';
+
 export type ExceptionType = 'absence' | 'delay' | 'overtime';
 
 export type OvertimeType = 'weekday' | 'saturday' | 'sunday' | 'holiday';
@@ -114,4 +116,8 @@ export interface MonthlyCalculationResult {
   earnedBaseSalary?: number;
   isCurrentMonth?: boolean;
   isFutureMonth?: boolean;
+
+  /** legacy = old exceptions model; attendance = daily clock in/out (from the attendance start month). */
+  mode?: 'legacy' | 'attendance';
+  attendance?: AttendanceMonthResult;
 }
