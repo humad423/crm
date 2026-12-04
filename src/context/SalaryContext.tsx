@@ -52,6 +52,7 @@ interface SalaryContextType {
   attendanceConfig: AttendanceConfig;
   attendanceRecords: AttendanceRecord[];
   attendanceLoadError: string | null;
+  isDataLoaded: boolean;
   saveAttendanceRecord: (record: Omit<AttendanceRecord, 'id'>) => Promise<boolean>;
   deleteAttendanceRecord: (date: string) => Promise<boolean>;
   updateAttendanceConfig: (patch: Partial<AttendanceConfig>) => Promise<boolean>;
@@ -94,6 +95,8 @@ export function SalaryProvider({ children }: { children: ReactNode }) {
   const [holidays, setHolidays] = useState<Holiday[]>([]);
   const [isLoadingHolidays, setIsLoadingHolidays] = useState<boolean>(false);
   const [isInitialized, setIsInitialized] = useState<boolean>(false);
+  // True once the signed-in user's data has been fetched, so the page never shows default numbers first.
+  const [isDataLoaded, setIsDataLoaded] = useState<boolean>(false);
   const [user, setUser] = useState<User | null>(null);
   
   // Custom monthly salary and payments state
@@ -281,6 +284,8 @@ export function SalaryProvider({ children }: { children: ReactNode }) {
       setAttendanceRecords((dayRows || []).map(mapAttendanceRow));
     } catch (err) {
       console.error('Error fetching user data:', err);
+    } finally {
+      setIsDataLoaded(true);
     }
   };
 
@@ -1020,6 +1025,7 @@ export function SalaryProvider({ children }: { children: ReactNode }) {
         attendanceConfig,
         attendanceRecords,
         attendanceLoadError,
+        isDataLoaded,
         saveAttendanceRecord,
         deleteAttendanceRecord,
         updateAttendanceConfig,

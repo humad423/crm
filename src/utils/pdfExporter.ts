@@ -1,339 +1,408 @@
-import { DayBreakdown, MonthlyCalculationResult, UserSettings, ExceptionEvent, Payment, Holiday } from '../types/salary';
-import { ReportLang, reportTranslations } from './translations';
+import { MonthlyCalculationResult, Payment } from '../types/salary';
+import { AttendanceConfig, AttendanceDayResult } from '../types/attendance';
+import { ReportLang } from './translations';
 import { escapeHtml } from './escape';
 
-/**
- * Generates and prints a professional PDF report of the monthly salary calculation.
- */
-export function exportMonthToPDF(
-  year: number,
-  month: number,
-  monthName: string,
-  settings: UserSettings,
-  calculationResult: MonthlyCalculationResult,
-  dayBreakdowns: DayBreakdown[],
-  exceptions: ExceptionEvent[],
-  lang: ReportLang = 'ar',
-  cumulativeBalance: number = 0,
-  cumulativeTotalEarned: number = 0,
-  cumulativeTotalPaid: number = 0
-) {
-  const t = reportTranslations[lang];
+// ── Labels ────────────────────────────────────────────────────────────────────
+
+const LABELS = {
+  ar: {
+    title: 'كشف الدوام والراتب',
+    rangeTitle: 'كشف الرواتب لفترة',
+    month: 'الشهر',
+    range: 'الفترة',
+    exported: 'تاريخ الاستخراج',
+    due: 'المستحق عن الشهر',
+    paidHours: 'الساعات المدفوعة',
+    hourly: 'أجرة الساعة',
+    receivedMonth: 'المقبوض بالشهر',
+    balance: 'الرصيد الكلي',
+    toYou: 'لك',
+    fromYou: 'عليك',
+    settled: 'مسدّد',
+    worked: 'شغل',
+    sundays: 'أحد',
+    premium: 'زيادة إضافي',
+    holidays: 'عطل وإجازات',
+    weeks: 'الأسابيع',
+    week: 'الأسبوع',
+    weekHours: 'ساعات الأسبوع',
+    sunday: 'الأحد',
+    overtime: 'زيادة الإضافي',
+    sundayPaid: 'مدفوع',
+    sundayLost: 'راح',
+    pending: 'لسا',
+    nextMonth: 'بالشهر الجاي',
+    days: 'الأيام',
+    date: 'التاريخ',
+    day: 'اليوم',
+    clockIn: 'دخول',
+    clockOut: 'خروج',
+    hours: 'الساعات',
+    note: 'ملاحظة',
+    regular: 'دوام عادي',
+    off: 'عطلة',
+    absent: 'غياب',
+    leave: 'إجازة مدفوعة',
+    sick: 'تقرير مرضي',
+    half: 'نص يوم',
+    future: 'لسا',
+    before: 'قبل التسجيل',
+    payments: 'الدفعات المقبوضة',
+    amount: 'المبلغ',
+    description: 'البيان',
+    noPayments: 'ما في دفعات بهالفترة.',
+    totalDue: 'مجموع المستحق',
+    totalReceived: 'مجموع المقبوض',
+    sundaysCol: 'الأحد (انحسب / راح)',
+    rules: (p: number, w: number, m: number) =>
+      `الحساب: مجموع الساعات × (الراتب ÷ 225). الأحد ${p} ساعة إذا الأسبوع (إثنين لأحد) وصل ${w} ساعة، وكل ساعة فوق ${w} إلها زيادة × ${m}. الأيام اللي ما انسجّلت محسوبة دوام عادي.`,
+    dayNames: ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'],
+  },
+  en: {
+    title: 'Attendance & Salary Statement',
+    rangeTitle: 'Salary Statement for a Period',
+    month: 'Month',
+    range: 'Period',
+    exported: 'Exported',
+    due: 'Due for the month',
+    paidHours: 'Paid hours',
+    hourly: 'Hourly rate',
+    receivedMonth: 'Received this month',
+    balance: 'Overall balance',
+    toYou: 'owed to you',
+    fromYou: 'owed by you',
+    settled: 'settled',
+    worked: 'Worked',
+    sundays: 'Sundays',
+    premium: 'Overtime premium',
+    holidays: 'Holidays & leave',
+    weeks: 'Weeks',
+    week: 'Week',
+    weekHours: 'Week hours',
+    sunday: 'Sunday',
+    overtime: 'Overtime premium',
+    sundayPaid: 'Paid',
+    sundayLost: 'Lost',
+    pending: 'In progress',
+    nextMonth: 'Next month',
+    days: 'Days',
+    date: 'Date',
+    day: 'Day',
+    clockIn: 'In',
+    clockOut: 'Out',
+    hours: 'Hours',
+    note: 'Note',
+    regular: 'Regular day',
+    off: 'Day off',
+    absent: 'Absent',
+    leave: 'Paid leave',
+    sick: 'Sick leave',
+    half: 'Half day',
+    future: 'Upcoming',
+    before: 'Before start',
+    payments: 'Payments received',
+    amount: 'Amount',
+    description: 'Description',
+    noPayments: 'No payments in this period.',
+    totalDue: 'Total due',
+    totalReceived: 'Total received',
+    sundaysCol: 'Sundays (paid / lost)',
+    rules: (p: number, w: number, m: number) =>
+      `Pay = total hours × (salary ÷ 225). Sunday is ${p} h when the week (Mon–Sun) reaches ${w} h; each hour over ${w} gets a × ${m} premium. Unrecorded days count as regular days.`,
+    dayNames: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+  },
+  tr: {
+    title: 'Puantaj ve Maaş Dökümü',
+    rangeTitle: 'Dönem Maaş Dökümü',
+    month: 'Ay',
+    range: 'Dönem',
+    exported: 'Oluşturma tarihi',
+    due: 'Ay için hak ediş',
+    paidHours: 'Ücretli saat',
+    hourly: 'Saat ücreti',
+    receivedMonth: 'Bu ay alınan',
+    balance: 'Genel bakiye',
+    toYou: 'alacak',
+    fromYou: 'borç',
+    settled: 'kapandı',
+    worked: 'Çalışma',
+    sundays: 'Pazar',
+    premium: 'Fazla mesai zammı',
+    holidays: 'Tatil ve izin',
+    weeks: 'Haftalar',
+    week: 'Hafta',
+    weekHours: 'Hafta saati',
+    sunday: 'Pazar',
+    overtime: 'Fazla mesai zammı',
+    sundayPaid: 'Ödendi',
+    sundayLost: 'Kesildi',
+    pending: 'Devam ediyor',
+    nextMonth: 'Sonraki ay',
+    days: 'Günler',
+    date: 'Tarih',
+    day: 'Gün',
+    clockIn: 'Giriş',
+    clockOut: 'Çıkış',
+    hours: 'Saat',
+    note: 'Not',
+    regular: 'Normal gün',
+    off: 'Tatil',
+    absent: 'Devamsız',
+    leave: 'Ücretli izin',
+    sick: 'Raporlu',
+    half: 'Yarım gün',
+    future: 'Gelecek',
+    before: 'Başlangıçtan önce',
+    payments: 'Alınan ödemeler',
+    amount: 'Tutar',
+    description: 'Açıklama',
+    noPayments: 'Bu dönemde ödeme yok.',
+    totalDue: 'Toplam hak ediş',
+    totalReceived: 'Toplam alınan',
+    sundaysCol: 'Pazar (ödenen / kesilen)',
+    rules: (p: number, w: number, m: number) =>
+      `Hesap: toplam saat × (maaş ÷ 225). Hafta (Pzt–Paz) ${w} saate ulaşırsa Pazar ${p} saat ödenir; ${w} saatin üstü × ${m} zamlıdır. Girilmeyen günler normal gün sayılır.`,
+    dayNames: ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'],
+  },
+};
+
+type Labels = (typeof LABELS)['ar'];
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+const money = (v: number) =>
+  new Intl.NumberFormat('en-US', { style: 'currency', currency: 'TRY', maximumFractionDigits: 0 }).format(v);
+const num = (h: number) => (Math.round(h * 100) / 100).toString();
+const fmtDate = (iso: string) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return `${d}/${m}/${y}`;
+};
+
+function balanceText(L: Labels, balance: number) {
+  if (balance > 0) return { text: `${money(balance)} (${L.toYou})`, color: '#15803d' };
+  if (balance < 0) return { text: `${money(-balance)} (${L.fromYou})`, color: '#b91c1c' };
+  return { text: `${money(0)} (${L.settled})`, color: '#0f172a' };
+}
+
+function dayStatus(L: Labels, d: AttendanceDayResult): string {
+  if (d.status === 'before') return L.before;
+  if (d.future && !d.record) return d.isHoliday ? escapeHtml(d.holidayName || L.off) : L.future;
+  switch (d.status) {
+    case 'absent':
+      return L.absent;
+    case 'leave':
+      return L.leave;
+    case 'sick':
+      return L.sick;
+    case 'holiday':
+      return escapeHtml(d.holidayName || L.off);
+    case 'off':
+      return L.off;
+    default:
+      if (d.isHoliday) return escapeHtml(d.holidayName || '');
+      if (d.isHalfDay) return L.half;
+      return d.assumed ? L.regular : '';
+  }
+}
+
+function css(isRtl: boolean) {
+  const start = isRtl ? 'right' : 'left';
+  return `
+    @page { size: A4; margin: 12mm; }
+    body { font-family: ${isRtl ? "'Cairo', sans-serif" : "'Inter', sans-serif"}; margin: 0; padding: 16px; color: #0f172a; font-size: 11px; }
+    @media print { body { padding: 0; } }
+    h1 { font-size: 18px; margin: 0; color: #1e3a8a; }
+    h2 { font-size: 12px; margin: 16px 0 6px; padding-${start}: 6px; border-${start}: 3px solid #6366f1; }
+    .head { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #cbd5e1; padding-bottom: 8px; }
+    .muted { color: #64748b; }
+    .cards { display: flex; gap: 6px; margin-top: 12px; }
+    .card { flex: 1; border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px 10px; background: #f8fafc; }
+    .card .l { font-size: 9px; color: #64748b; font-weight: 600; }
+    .card .v { font-size: 14px; font-weight: 700; }
+    .card.main { background: #eef2ff; border-color: #a5b4fc; }
+    .card.main .v { color: #3730a3; font-size: 16px; }
+    .breakdown { margin-top: 6px; color: #475569; }
+    table { width: 100%; border-collapse: collapse; }
+    th { background: #0f172a; color: #fff; padding: 5px; font-weight: 700; font-size: 10px; }
+    td { padding: 4px 5px; border-bottom: 1px solid #e2e8f0; text-align: center; }
+    td.s { text-align: ${start}; }
+    tr.we td { background: #f8fafc; }
+    tr.out td { color: #94a3b8; }
+    .ok { color: #059669; font-weight: 700; }
+    .bad { color: #dc2626; font-weight: 700; }
+    .num { direction: ltr; unicode-bidi: embed; }
+    .rules { margin-top: 14px; padding-top: 8px; border-top: 1px solid #e2e8f0; color: #64748b; font-size: 9.5px; }
+    tr { page-break-inside: avoid; }
+  `;
+}
+
+function printHtml(title: string, lang: ReportLang, body: string) {
   const isRtl = lang === 'ar';
-  
-  const daysOfWeekAr = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
-  const daysOfWeekEn = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  const daysOfWeekTr = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
-  const daysOfWeek = lang === 'ar' ? daysOfWeekAr : (lang === 'tr' ? daysOfWeekTr : daysOfWeekEn);
-
-  const formatCurrency = (val: number) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'TRY',
-      maximumFractionDigits: 0,
-    }).format(val);
-  };
-
-  const totalDeductions = calculationResult.totalAbsenceDeduction + calculationResult.totalDelayDeduction;
-  const totalOvertimeHours = calculationResult.overtime1xHours + calculationResult.overtime1_5xHours + calculationResult.overtime2xHours;
-
-  const isCustomSalary = calculationResult.customMonthSalary !== undefined;
-  // Use the overall cumulative balance (not single-month diff) for the footer pill
-  const remaining = cumulativeBalance;
-
-  let remainingTitle = t.remainingBalanceSettled;
-  let remainingBg = '#f8fafc';
-  let remainingBorder = '#e2e8f0';
-  let remainingTextColor = '#0f172a';
-  
-  if (remaining > 0) {
-    remainingTitle = t.remainingBalanceToYou;
-    remainingBg = '#f0fdf4';
-    remainingBorder = '#6ee7b7';
-    remainingTextColor = '#15803d';
-  } else if (remaining < 0) {
-    remainingTitle = t.remainingBalanceFromYou;
-    remainingBg = '#fef2f2';
-    remainingBorder = '#fca5a5';
-    remainingTextColor = '#b91c1c';
-  }
-
-  // Create iframe
   const iframe = document.createElement('iframe');
-  iframe.style.position = 'fixed';
-  iframe.style.right = '0';
-  iframe.style.bottom = '0';
-  iframe.style.width = '0';
-  iframe.style.height = '0';
-  iframe.style.border = 'none';
+  Object.assign(iframe.style, { position: 'fixed', right: '0', bottom: '0', width: '0', height: '0', border: 'none' });
   document.body.appendChild(iframe);
+  const doc = iframe.contentDocument || iframe.contentWindow?.document;
+  if (!doc) return;
 
-  const iframeDoc = iframe.contentDocument || iframe.contentWindow?.document;
-  if (!iframeDoc) return;
+  doc.open();
+  doc.write(`<!DOCTYPE html>
+<html dir="${isRtl ? 'rtl' : 'ltr'}" lang="${lang}">
+<head>
+<meta charset="utf-8">
+<title>${escapeHtml(title)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>${css(isRtl)}</style>
+</head>
+<body>${body}</body>
+</html>`);
+  doc.close();
 
-  // Generate Daily Logs HTML rows
-  let dailyRowsHtml = '';
-  dayBreakdowns.forEach((day) => {
-    const [y, m, d] = day.date.split('-').map(Number);
-    const dateObj = new Date(y, m - 1, d);
-    const dayName = daysOfWeek[dateObj.getDay()];
-    const isWeekend = dateObj.getDay() === 0 || dateObj.getDay() === 6;
-
-    let dayTypeLabel = t.regularDay;
-    if (day.isHoliday) dayTypeLabel = `${t.holidayDay}: ${escapeHtml(day.holidayName || '')}`;
-    else if (isWeekend) dayTypeLabel = t.weekendDay;
-
-    let exceptionLabel = '-';
-    if (day.absenceDays > 0) exceptionLabel = t.absenceDay;
-    else if (day.delayHours > 0) exceptionLabel = `${t.delayDay} ${day.delayHours}${t.hours}`;
-    else if (day.flatOvertimeHours > 0) exceptionLabel = `${t.flatOvertimeHours}${t.hours} (1.0x)`;
-    else if ((day.weekdayOvertimeHours + day.saturdayOvertimeHours) > 0) {
-      exceptionLabel = `${(day.weekdayOvertimeHours + day.saturdayOvertimeHours)}${t.hours} (1.5x)`;
-    } else if (day.sundayHolidayOvertimeHours > 0) {
-      exceptionLabel = `${day.sundayHolidayOvertimeHours}${t.hours} (2.0x)`;
-    }
-
-    // Retrieve note from exception events of this day
-    const dayExceptions = exceptions.filter((e) => e.date === day.date);
-    const noteText = escapeHtml(dayExceptions.map(e => e.note).filter(Boolean).join(' | ') || '-');
-
-    const rowBg = day.absenceDays > 0 ? '#fef2f2' : (day.isHoliday ? '#faf5ff' : (isWeekend ? '#f8fafc' : '#ffffff'));
-
-    dailyRowsHtml += `
-      <tr style="background-color: ${rowBg}; text-align: center;">
-        <td style="padding: 6px; border: 1px solid #e2e8f0; font-weight: 600;">${d}/${m}/${y}</td>
-        <td style="padding: 6px; border: 1px solid #e2e8f0;">${dayName}</td>
-        <td style="padding: 6px; border: 1px solid #e2e8f0; font-size: 10px; color: #475569;">${dayTypeLabel}</td>
-        <td style="padding: 6px; border: 1px solid #e2e8f0;">${day.defaultScheduledHours}${t.hours}</td>
-        <td style="padding: 6px; border: 1px solid #e2e8f0; font-weight: 500;">${day.actualWeekdayHoursWorked}${t.hours}</td>
-        <td style="padding: 6px; border: 1px solid #e2e8f0; font-size: 11px; font-weight: bold; color: ${day.absenceDays > 0 ? '#e11d48' : (day.delayHours > 0 ? '#d97706' : '#10b981')};">${exceptionLabel}</td>
-        <td style="padding: 6px; border: 1px solid #e2e8f0; font-size: 10px; color: #64748b;">${noteText}</td>
-      </tr>
-    `;
-  });
-
-
-
-  // Generate Payments list HTML rows
-  let paymentsRowsHtml = '';
-  const paymentsList = calculationResult.currentMonthPayments || [];
-  if (paymentsList.length === 0) {
-    paymentsRowsHtml = `
-      <tr>
-        <td colspan="3" style="padding: 10px; border: 1px solid #e2e8f0; text-align: center; color: #64748b; font-size: 11px;">
-          ${t.noPaymentsMonthly}
-        </td>
-      </tr>
-    `;
-  } else {
-    paymentsList.forEach((p) => {
-      const [y, m, d] = p.date.split('-').map(Number);
-      paymentsRowsHtml += `
-        <tr style="text-align: center; font-size: 11px;">
-          <td style="padding: 6px; border: 1px solid #e2e8f0; font-weight: 600;">${d}/${m}/${y}</td>
-          <td style="padding: 6px; border: 1px solid #e2e8f0; text-align: ${isRtl ? 'right' : 'left'};">${escapeHtml(p.note || '-')}</td>
-          <td style="padding: 6px; border: 1px solid #e2e8f0; font-weight: bold; color: #059669;">${formatCurrency(p.amount)}</td>
-        </tr>
-      `;
-    });
-  }
-
-  // Write content
-  iframeDoc.open();
-  iframeDoc.write(`
-    <!DOCTYPE html>
-    <html dir="${isRtl ? 'rtl' : 'ltr'}" lang="${lang}">
-    <head>
-      <meta charset="utf-8">
-      <title>${t.reportTitleMonthly} - ${monthName} ${year}</title>
-      <link rel="preconnect" href="https://fonts.googleapis.com">
-      <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-      <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
-      <style>
-        body {
-          font-family: ${isRtl ? "'Cairo', sans-serif" : "'Inter', sans-serif"};
-          margin: 0;
-          padding: 20px;
-          color: #0f172a;
-          background-color: #ffffff;
-        }
-        @media print {
-          body {
-            padding: 0;
-          }
-        }
-        .header {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          border-bottom: 2px solid #cbd5e1;
-          padding-bottom: 15px;
-          margin-bottom: 20px;
-        }
-        .title {
-          font-size: 20px;
-          font-weight: 700;
-          color: #1e3a8a;
-          margin: 0;
-        }
-        .meta-text {
-          font-size: 11px;
-          color: #475569;
-          margin: 2px 0;
-        }
-        .summary-footer {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 6px;
-          margin-top: 20px;
-          padding-top: 14px;
-          border-top: 2px solid #e2e8f0;
-        }
-        .summary-pill {
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          border: 1px solid #e2e8f0;
-          border-radius: 8px;
-          padding: 6px 12px;
-          background-color: #f8fafc;
-          min-width: 100px;
-          flex: 1;
-        }
-        .pill-label {
-          font-size: 9px;
-          font-weight: 600;
-          color: #64748b;
-          text-transform: uppercase;
-          letter-spacing: 0.3px;
-          margin-bottom: 3px;
-        }
-        .pill-value {
-          font-size: 12px;
-          font-weight: 700;
-          color: #0f172a;
-        }
-        .section-title {
-          font-size: 13px;
-          font-weight: 700;
-          color: #1e293b;
-          border-${isRtl ? 'right' : 'left'}: 3px solid #6366f1;
-          padding-${isRtl ? 'right' : 'left'}: 8px;
-          margin: 20px 0 10px 0;
-        }
-        .table-container {
-          width: 100%;
-          border-collapse: collapse;
-          font-size: 11px;
-        }
-        .table-container th {
-          background-color: #0f172a;
-          color: #ffffff;
-          font-weight: bold;
-          padding: 8px;
-          border: 1px solid #1e3a8a;
-        }
-
-      </style>
-    </head>
-    <body>
-      <div class="header">
-        <div>
-          <h1 class="title">${t.reportTitleMonthly}</h1>
-          <p class="meta-text" style="font-weight: bold;">${t.accountingPeriod}: ${monthName} / ${year}</p>
-          <p class="meta-text">${t.calculationRules}</p>
-        </div>
-        <div style="text-align: ${isRtl ? 'left' : 'right'};">
-          <p class="meta-text" style="font-weight: bold; font-size: 13px; color: #1e3a8a;">${t.crmSystem}</p>
-          <p class="meta-text">${t.exportDate}: ${new Date().toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-US')}</p>
-        </div>
-      </div>
-
-
-
-      <h2 class="section-title">${t.dailyAttendanceLog}</h2>
-      <table class="table-container">
-        <thead>
-          <tr>
-            <th style="width: 12%">${t.date}</th>
-            <th style="width: 10%">${t.day}</th>
-            <th style="width: 20%">${t.dayType}</th>
-            <th style="width: 12%">${t.scheduledHours}</th>
-            <th style="width: 12%">${t.actualHours}</th>
-            <th style="width: 18%">${t.exceptionsAndOvertime}</th>
-            <th style="width: 16%">${t.notes}</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${dailyRowsHtml}
-        </tbody>
-      </table>
-
-      ${paymentsList.length > 0 ? `
-        <div style="margin-top: 20px;">
-          <h2 class="section-title">${t.advancesReceived}</h2>
-          <table class="table-container">
-            <thead>
-              <tr style="background-color: #475569;">
-                <th style="padding: 6px; width: 25%; text-align: center;">${t.date}</th>
-                <th style="padding: 6px; width: 50%; text-align: ${isRtl ? 'right' : 'left'};">${t.description}</th>
-                <th style="padding: 6px; width: 25%; text-align: center;">${t.amount}</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${paymentsRowsHtml}
-            </tbody>
-          </table>
-        </div>
-      ` : ''}
-
-      <div class="summary-footer">
-        <div class="summary-pill">
-          <span class="pill-label">${t.baseSalary}</span>
-          <span class="pill-value">${formatCurrency(calculationResult.baseSalary)}</span>
-        </div>
-        <div class="summary-pill" style="border-color: #fca5a5;">
-          <span class="pill-label" style="color: #ef4444;">${t.totalDeductions}</span>
-          <span class="pill-value" style="color: #dc2626;">-${formatCurrency(totalDeductions)}</span>
-        </div>
-        <div class="summary-pill" style="border-color: #6ee7b7;">
-          <span class="pill-label" style="color: #10b981;">${t.overtimePay}</span>
-          <span class="pill-value" style="color: #059669;">+${formatCurrency(calculationResult.totalOvertimePay)}</span>
-        </div>
-        <div class="summary-pill" style="border-color: #93c5fd; background-color: #eff6ff;">
-          <span class="pill-label" style="color: #2563eb;">${t.netSalaryDue}</span>
-          <span class="pill-value" style="color: #1d4ed8;">${formatCurrency(calculationResult.netSalary)}</span>
-        </div>
-        ${calculationResult.totalPaymentsReceived > 0 ? `
-        <div class="summary-pill" style="border-color: #cbd5e1;">
-          <span class="pill-label" style="color: #475569;">${t.totalReceived}</span>
-          <span class="pill-value" style="color: #334155;">${formatCurrency(calculationResult.totalPaymentsReceived)}</span>
-        </div>
-        ` : ''}
-      </div>
-    </body>
-    </html>
-  `);
-  iframeDoc.close();
-
-  // Print once resources load
-  const iframeWindow = iframe.contentWindow;
-  if (iframeWindow) {
+  const win = iframe.contentWindow;
+  if (win) {
     iframe.onload = () => {
       setTimeout(() => {
-        iframeWindow.focus();
-        iframeWindow.print();
-        setTimeout(() => {
-          document.body.removeChild(iframe);
-        }, 1000);
+        win.focus();
+        win.print();
+        setTimeout(() => document.body.removeChild(iframe), 1000);
       }, 500);
     };
   }
 }
 
-/**
- * Generates and prints a professional PDF report for a custom date range.
- */
+function paymentsTable(L: Labels, list: Payment[], isRtl: boolean) {
+  if (list.length === 0) return `<p class="muted">${L.noPayments}</p>`;
+  const rows = list
+    .map(
+      (p) => `<tr><td class="num">${fmtDate(p.date)}</td><td class="s">${escapeHtml(p.note || '-')}</td><td class="num ok">${money(p.amount)}</td></tr>`
+    )
+    .join('');
+  return `<table><thead><tr><th style="width:22%">${L.date}</th><th style="text-align:${isRtl ? 'right' : 'left'}">${L.description}</th><th style="width:22%">${L.amount}</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+// ── Monthly statement ─────────────────────────────────────────────────────────
+
+/** One month on (about) one A4 page: summary, weeks, days and payments. */
+export function exportMonthToPDF(
+  year: number,
+  month: number,
+  result: MonthlyCalculationResult,
+  config: AttendanceConfig,
+  lang: ReportLang = 'ar',
+  overall: { earned: number; paid: number; balance: number },
+  multiplier = 1.5
+) {
+  const att = result.attendance;
+  if (!att) return;
+  const L = LABELS[lang];
+  const isRtl = lang === 'ar';
+  const bal = balanceText(L, overall.balance);
+  const holidayHours = att.holidayPayHours + att.leavePayHours;
+
+  // Weeks
+  const weekRows = att.weeks
+    .map((w) => {
+      const ownSunday = w.sunday.startsWith(att.monthPrefix);
+      let sunday = L.pending;
+      let cls = 'muted';
+      if (!ownSunday) sunday = L.nextMonth;
+      else if (w.sundayPaid) [sunday, cls] = [`${L.sundayPaid} +${num(w.sundayPayHours)}`, 'ok'];
+      else if (w.sundayLost) [sunday, cls] = [L.sundayLost, 'bad'];
+      else if (!w.pending) sunday = L.before;
+      const full = w.weekHours + 0.001 >= w.targetHours;
+      return `<tr>
+        <td class="num">${w.label}</td>
+        <td class="num ${full ? 'ok' : w.pending ? '' : 'bad'}">${num(w.weekHours)} / ${w.targetHours}</td>
+        <td class="${cls}">${sunday}</td>
+        <td class="num">${w.premiumHours > 0 && ownSunday ? `+${num(w.premiumHours)}` : '-'}</td>
+      </tr>`;
+    })
+    .join('');
+
+  // Days of the month
+  const dayRows = att.weeks
+    .flatMap((w) => w.days.map((d) => ({ d, w })))
+    .filter(({ d }) => d.date.startsWith(att.monthPrefix))
+    .map(({ d, w }) => {
+      const worked = d.status === 'work';
+      let hours = d.payHours > 0 ? num(d.payHours) : '-';
+      let hoursCls = '';
+      if (d.dayOfWeek === 0 && w.sundayPaid) {
+        hours = `+${num(d.payHours + w.sundayPayHours)}`;
+        hoursCls = 'ok';
+      } else if (d.dayOfWeek === 0 && w.sundayLost) {
+        hours = d.payHours > 0 ? num(d.payHours) : L.sundayLost;
+        hoursCls = 'bad';
+      } else if (d.status === 'absent') {
+        hoursCls = 'bad';
+      }
+      const status = dayStatus(L, d);
+      const note = [status, d.record?.note ? escapeHtml(d.record.note) : ''].filter(Boolean).join(' · ');
+      const weekend = d.dayOfWeek === 0 || d.dayOfWeek === 6;
+      return `<tr class="${weekend ? 'we' : ''} ${d.assumed ? 'out' : ''}">
+        <td class="num">${fmtDate(d.date)}</td>
+        <td class="s">${L.dayNames[d.dayOfWeek]}</td>
+        <td class="num">${worked ? d.clockIn ?? '' : ''}</td>
+        <td class="num">${worked ? d.clockOut ?? '' : ''}</td>
+        <td class="num ${hoursCls}">${hours}</td>
+        <td class="s ${d.status === 'absent' ? 'bad' : ''}">${note}</td>
+      </tr>`;
+    })
+    .join('');
+
+  const monthLabel = `${month + 1} / ${year}`;
+  const body = `
+    <div class="head">
+      <div>
+        <h1>${L.title}</h1>
+        <div style="font-weight:700;margin-top:2px">${L.month}: <span class="num">${monthLabel}</span></div>
+      </div>
+      <div class="muted">${L.exported}: <span class="num">${fmtDate(new Date().toISOString().slice(0, 10))}</span></div>
+    </div>
+
+    <div class="cards">
+      <div class="card main"><div class="l">${L.due}</div><div class="v num">${money(att.pay)}</div></div>
+      <div class="card"><div class="l">${L.paidHours}</div><div class="v num">${num(att.payHours)}</div></div>
+      <div class="card"><div class="l">${L.hourly}</div><div class="v num">${att.hourlyWage.toFixed(2)}</div></div>
+      <div class="card"><div class="l">${L.receivedMonth}</div><div class="v num">${money(result.totalPaymentsReceived)}</div></div>
+      <div class="card"><div class="l">${L.balance}</div><div class="v num" style="color:${bal.color}">${bal.text}</div></div>
+    </div>
+    <div class="breakdown">
+      ${L.worked} <b class="num">${num(att.workedHours)}</b>
+      + ${L.sundays} <b class="num">${att.sundaysPaid} × ${config.paidDayHours}</b>
+      + ${L.premium} <b class="num">${num(att.premiumHours)}</b>
+      + ${L.holidays} <b class="num">${num(holidayHours)}</b>
+      = <b class="num">${num(att.payHours)}</b>
+      ${att.sundaysLost > 0 ? ` · <span class="bad">${L.sundayLost}: ${att.sundaysLost} ${L.sundays}</span>` : ''}
+    </div>
+
+    <h2>${L.weeks}</h2>
+    <table>
+      <thead><tr><th>${L.week}</th><th>${L.weekHours}</th><th>${L.sunday}</th><th>${L.overtime}</th></tr></thead>
+      <tbody>${weekRows}</tbody>
+    </table>
+
+    <h2>${L.days}</h2>
+    <table>
+      <thead><tr>
+        <th style="width:13%">${L.date}</th><th style="width:13%">${L.day}</th>
+        <th style="width:10%">${L.clockIn}</th><th style="width:10%">${L.clockOut}</th>
+        <th style="width:10%">${L.hours}</th><th>${L.note}</th>
+      </tr></thead>
+      <tbody>${dayRows}</tbody>
+    </table>
+
+    ${result.currentMonthPayments.length > 0 ? `<h2>${L.payments}</h2>${paymentsTable(L, result.currentMonthPayments, isRtl)}` : ''}
+
+    <div class="rules">${L.rules(config.paidDayHours, config.weeklyHours, multiplier)}</div>
+  `;
+
+  printHtml(`${L.title} - ${monthLabel}`, lang, body);
+}
+
+// ── Range statement ───────────────────────────────────────────────────────────
+
+/** Several months: hours, Sundays and pay per month, then payments and the balance for the period. */
 export function exportRangeToPDF(
   startDateStr: string,
   endDateStr: string,
@@ -341,330 +410,57 @@ export function exportRangeToPDF(
   payments: Payment[],
   lang: ReportLang = 'ar'
 ) {
-  const t = reportTranslations[lang];
+  const L = LABELS[lang];
   const isRtl = lang === 'ar';
-  const start = new Date(startDateStr);
-  const end = new Date(endDateStr);
-  
-  // Find all year-month pairs in the range
-  const monthsInRange: { year: number; month: number }[] = [];
-  const curr = new Date(start.getFullYear(), start.getMonth(), 1);
-  const targetEnd = new Date(end.getFullYear(), end.getMonth(), 1);
-  
-  while (curr <= targetEnd) {
-    monthsInRange.push({
-      year: curr.getFullYear(),
-      month: curr.getMonth(),
-    });
-    curr.setMonth(curr.getMonth() + 1);
+  const [sy, sm] = startDateStr.split('-').map(Number);
+  const [ey, em] = endDateStr.split('-').map(Number);
+
+  let totalDue = 0;
+  let rows = '';
+  for (let i = (sy * 12 + sm - 1); i <= ey * 12 + em - 1; i++) {
+    const y = Math.floor(i / 12);
+    const m = i % 12;
+    const res = computeMonthFor(y, m);
+    const att = res.attendance;
+    totalDue += res.netSalary;
+    rows += `<tr>
+      <td class="num">${m + 1} / ${y}</td>
+      <td class="num">${att ? num(att.payHours) : '-'}</td>
+      <td class="num">${att ? `<span class="ok">${att.sundaysPaid}</span> / <span class="${att.sundaysLost ? 'bad' : ''}">${att.sundaysLost}</span>` : '-'}</td>
+      <td class="num" style="font-weight:700">${money(res.netSalary)}</td>
+    </tr>`;
   }
 
-  const formatCurrency = (val: number) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'TRY',
-      maximumFractionDigits: 0,
-    }).format(val);
-  };
+  const inRange = payments
+    .filter((p) => p.date >= startDateStr && p.date <= endDateStr)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const totalPaid = inRange.reduce((s, p) => s + p.amount, 0);
+  const bal = balanceText(L, totalDue - totalPaid);
 
-  // Calculate each month
-  let rangeBaseSalary = 0;
-  let rangeOvertimePay = 0;
-  let rangeDeductions = 0;
-  let rangeNetSalary = 0;
-
-  let monthlyRowsHtml = '';
-
-  monthsInRange.forEach(({ year, month }) => {
-    const monthRes = computeMonthFor(year, month);
-    const monthDeductions = monthRes.totalAbsenceDeduction + monthRes.totalDelayDeduction;
-    
-    rangeBaseSalary += monthRes.baseSalary;
-    rangeOvertimePay += monthRes.totalOvertimePay;
-    rangeDeductions += monthDeductions;
-    rangeNetSalary += monthRes.netSalary;
-
-    const monthLabel = `${month + 1} / ${year}`;
-    monthlyRowsHtml += `
-      <tr style="text-align: center;">
-        <td style="padding: 8px; border: 1px solid #e2e8f0; font-weight: 600;">${monthLabel}</td>
-        <td style="padding: 8px; border: 1px solid #e2e8f0;">${formatCurrency(monthRes.baseSalary)}</td>
-        <td style="padding: 8px; border: 1px solid #e2e8f0; color: #059669; font-weight: 500;">+${formatCurrency(monthRes.totalOvertimePay)}</td>
-        <td style="padding: 8px; border: 1px solid #e2e8f0; color: #dc2626;">-${formatCurrency(monthDeductions)}</td>
-        <td style="padding: 8px; border: 1px solid #e2e8f0; font-weight: bold; color: #1d4ed8;">${formatCurrency(monthRes.netSalary)}</td>
-      </tr>
-    `;
-  });
-
-  // Payments in range
-  const rangePayments = payments.filter((p) => {
-    const pDate = new Date(p.date);
-    return pDate >= start && pDate <= end;
-  });
-  const rangeTotalPaid = rangePayments.reduce((sum, p) => sum + p.amount, 0);
-  const rangeBalance = rangeNetSalary - rangeTotalPaid;
-
-  let remainingTitle = t.remainingBalanceSettled;
-  let remainingBg = '#f8fafc';
-  let remainingBorder = '#e2e8f0';
-  let remainingTextColor = '#0f172a';
-  
-  if (rangeBalance > 0) {
-    remainingTitle = t.remainingBalanceToYou;
-    remainingBg = '#f0fdf4';
-    remainingBorder = '#6ee7b7';
-    remainingTextColor = '#15803d';
-  } else if (rangeBalance < 0) {
-    remainingTitle = t.remainingBalanceFromYou;
-    remainingBg = '#fef2f2';
-    remainingBorder = '#fca5a5';
-    remainingTextColor = '#b91c1c';
-  }
-
-  // Generate Payments list HTML rows
-  let paymentsRowsHtml = '';
-  if (rangePayments.length === 0) {
-    paymentsRowsHtml = `
-      <tr>
-        <td colspan="3" style="padding: 10px; border: 1px solid #e2e8f0; text-align: center; color: #64748b; font-size: 11px;">
-          ${t.noPayments}
-        </td>
-      </tr>
-    `;
-  } else {
-    rangePayments.forEach((p) => {
-      const [y, m, d] = p.date.split('-').map(Number);
-      paymentsRowsHtml += `
-        <tr style="text-align: center; font-size: 11px;">
-          <td style="padding: 6px; border: 1px solid #e2e8f0; font-weight: 600;">${d}/${m}/${y}</td>
-          <td style="padding: 6px; border: 1px solid #e2e8f0; text-align: ${isRtl ? 'right' : 'left'};">${escapeHtml(p.note || '-')}</td>
-          <td style="padding: 6px; border: 1px solid #e2e8f0; font-weight: bold; color: #059669;">${formatCurrency(p.amount)}</td>
-        </tr>
-      `;
-    });
-  }
-
-  // Create iframe
-  const iframe = document.createElement('iframe');
-  iframe.style.position = 'fixed';
-  iframe.style.right = '0';
-  iframe.style.bottom = '0';
-  iframe.style.width = '0';
-  iframe.style.height = '0';
-  iframe.style.border = 'none';
-  document.body.appendChild(iframe);
-
-  const iframeDoc = iframe.contentDocument || iframe.contentWindow?.document;
-  if (!iframeDoc) return;
-
-  // Write range content
-  iframeDoc.open();
-  iframeDoc.write(`
-    <!DOCTYPE html>
-    <html dir="${isRtl ? 'rtl' : 'ltr'}" lang="${lang}">
-    <head>
-      <meta charset="utf-8">
-      <title>${t.reportTitleRange} - ${startDateStr} - ${endDateStr}</title>
-      <link rel="preconnect" href="https://fonts.googleapis.com">
-      <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-      <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
-      <style>
-        body {
-          font-family: ${isRtl ? "'Cairo', sans-serif" : "'Inter', sans-serif"};
-          margin: 0;
-          padding: 20px;
-          color: #0f172a;
-          background-color: #ffffff;
-        }
-        @media print {
-          body {
-            padding: 0;
-          }
-        }
-        .header {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          border-bottom: 2px solid #cbd5e1;
-          padding-bottom: 15px;
-          margin-bottom: 20px;
-        }
-        .title {
-          font-size: 20px;
-          font-weight: 700;
-          color: #1e3a8a;
-          margin: 0;
-        }
-        .meta-text {
-          font-size: 11px;
-          color: #475569;
-          margin: 2px 0;
-        }
-        .summary-footer {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 6px;
-          margin-top: 20px;
-          padding-top: 14px;
-          border-top: 2px solid #e2e8f0;
-        }
-        .summary-pill {
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          border: 1px solid #e2e8f0;
-          border-radius: 8px;
-          padding: 6px 12px;
-          background-color: #f8fafc;
-          min-width: 90px;
-          flex: 1;
-        }
-        .pill-label {
-          font-size: 9px;
-          font-weight: 600;
-          color: #64748b;
-          text-transform: uppercase;
-          letter-spacing: 0.3px;
-          margin-bottom: 3px;
-        }
-        .pill-value {
-          font-size: 12px;
-          font-weight: 700;
-          color: #0f172a;
-        }
-        .section-title {
-          font-size: 13px;
-          font-weight: 700;
-          color: #1e293b;
-          border-${isRtl ? 'right' : 'left'}: 3px solid #6366f1;
-          padding-${isRtl ? 'right' : 'left'}: 8px;
-          margin: 20px 0 10px 0;
-        }
-        .table-container {
-          width: 100%;
-          border-collapse: collapse;
-          font-size: 11px;
-        }
-        .table-container th {
-          background-color: #0f172a;
-          color: #ffffff;
-          font-weight: bold;
-          padding: 8px;
-          border: 1px solid #1e3a8a;
-        }
-      </style>
-    </head>
-    <body>
-      <div class="header">
-        <div>
-          <h1 class="title">${t.reportTitleRange}</h1>
-          <p class="meta-text" style="font-weight: bold;">${t.selectedRange}: ${startDateStr} - ${endDateStr}</p>
-          <p class="meta-text">${t.calculationRules}</p>
-        </div>
-        <div style="text-align: ${isRtl ? 'left' : 'right'};">
-          <p class="meta-text" style="font-weight: bold; font-size: 13px; color: #1e3a8a;">${t.crmSystem}</p>
-          <p class="meta-text">${t.exportDate}: ${new Date().toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-US')}</p>
-        </div>
+  const body = `
+    <div class="head">
+      <div>
+        <h1>${L.rangeTitle}</h1>
+        <div style="font-weight:700;margin-top:2px">${L.range}: <span class="num">${fmtDate(startDateStr)} – ${fmtDate(endDateStr)}</span></div>
       </div>
+      <div class="muted">${L.exported}: <span class="num">${fmtDate(new Date().toISOString().slice(0, 10))}</span></div>
+    </div>
 
+    <div class="cards">
+      <div class="card main"><div class="l">${L.totalDue}</div><div class="v num">${money(totalDue)}</div></div>
+      <div class="card"><div class="l">${L.totalReceived}</div><div class="v num">${money(totalPaid)}</div></div>
+      <div class="card"><div class="l">${L.balance}</div><div class="v num" style="color:${bal.color}">${bal.text}</div></div>
+    </div>
 
+    <h2>${L.month}</h2>
+    <table>
+      <thead><tr><th>${L.month}</th><th>${L.paidHours}</th><th>${L.sundaysCol}</th><th>${L.due}</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
 
-      <div style="display: grid; grid-template-cols: 2fr 1fr; gap: 20px; margin-bottom: 25px; align-items: start;">
-        <div>
-          <h2 class="section-title">${t.reportTitleRange}</h2>
-          <table class="table-container" style="margin-bottom: 15px;">
-            <thead>
-              <tr>
-                <th style="width: 20%">${t.month}</th>
-                <th style="width: 20%">${t.baseSalary}</th>
-                <th style="width: 20%">${t.overtimePay}</th>
-                <th style="width: 20%">${t.totalDeductions}</th>
-                <th style="width: 20%">${t.netSalaryDue}</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${monthlyRowsHtml}
-            </tbody>
-          </table>
+    <h2>${L.payments}</h2>
+    ${paymentsTable(L, inRange, isRtl)}
+  `;
 
-          <h2 class="section-title">${t.financialReconciliation}</h2>
-          <table class="table-container" style="max-width: 400px; font-weight: bold;">
-            <tbody>
-              <tr>
-                <td style="padding: 6px; border: 1px solid #e2e8f0; background-color: #f8fafc;">${t.totalNetDueEarned}</td>
-                <td style="padding: 6px; border: 1px solid #e2e8f0; color: #1d4ed8;">${formatCurrency(rangeNetSalary)}</td>
-              </tr>
-              <tr>
-                <td style="padding: 6px; border: 1px solid #e2e8f0; background-color: #f8fafc;">${t.totalPaymentsPaid}</td>
-                <td style="padding: 6px; border: 1px solid #e2e8f0; color: #dc2626;">${formatCurrency(rangeTotalPaid)}</td>
-              </tr>
-              <tr style="background-color: ${rangeBalance >= 0 ? '#f0fdf4' : '#fef2f2'};">
-                <td style="padding: 6px; border: 1px solid #e2e8f0;">${rangeBalance >= 0 ? t.netRemainingToYou : t.netRemainingFromYou}</td>
-                <td style="padding: 6px; border: 1px solid #e2e8f0; color: ${rangeBalance >= 0 ? '#15803d' : '#b91c1c'};">${formatCurrency(Math.abs(rangeBalance))}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        
-        <div>
-          <h2 class="section-title">${t.advancesReceived}</h2>
-          <table class="table-container">
-            <thead>
-              <tr style="background-color: #475569;">
-                <th style="padding: 6px; background-color: #475569; border-color: #475569; width: 30%">${t.date}</th>
-                <th style="padding: 6px; background-color: #475569; border-color: #475569; width: 45%">${t.description}</th>
-                <th style="padding: 6px; background-color: #475569; border-color: #475569; width: 25%">${t.amount}</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${paymentsRowsHtml}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="summary-footer">
-        <div class="summary-pill">
-          <span class="pill-label">${t.totalBaseSalaries}</span>
-          <span class="pill-value">${formatCurrency(rangeBaseSalary)}</span>
-        </div>
-        <div class="summary-pill" style="border-color: #6ee7b7;">
-          <span class="pill-label" style="color: #10b981;">${t.totalOvertimePay}</span>
-          <span class="pill-value" style="color: #059669;">+${formatCurrency(rangeOvertimePay)}</span>
-        </div>
-        <div class="summary-pill" style="border-color: #fca5a5;">
-          <span class="pill-label" style="color: #ef4444;">${t.totalDeductions}</span>
-          <span class="pill-value" style="color: #dc2626;">-${formatCurrency(rangeDeductions)}</span>
-        </div>
-        <div class="summary-pill" style="border-color: #93c5fd; background-color: #eff6ff;">
-          <span class="pill-label" style="color: #2563eb;">${t.netDue}</span>
-          <span class="pill-value" style="color: #1d4ed8;">${formatCurrency(rangeNetSalary)}</span>
-        </div>
-        <div class="summary-pill" style="border-color: #cbd5e1;">
-          <span class="pill-label" style="color: #475569;">${t.totalReceived}</span>
-          <span class="pill-value" style="color: #334155;">${formatCurrency(rangeTotalPaid)}</span>
-        </div>
-        <div class="summary-pill" style="border-color: ${remainingBorder}; background-color: ${remainingBg};">
-          <span class="pill-label" style="color: ${remainingTextColor};">${remainingTitle}</span>
-          <span class="pill-value" style="color: ${remainingTextColor};">${formatCurrency(Math.abs(rangeBalance))}</span>
-        </div>
-      </div>
-    </body>
-    </html>
-  `);
-  iframeDoc.close();
-
-  // Print once resources load
-  const iframeWindow = iframe.contentWindow;
-  if (iframeWindow) {
-    iframe.onload = () => {
-      setTimeout(() => {
-        iframeWindow.focus();
-        iframeWindow.print();
-        setTimeout(() => {
-          document.body.removeChild(iframe);
-        }, 1000);
-      }, 500);
-    };
-  }
+  printHtml(`${L.rangeTitle} ${startDateStr} - ${endDateStr}`, lang, body);
 }

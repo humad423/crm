@@ -34,8 +34,11 @@ export default function SettingsPanel({ isOpen, onClose }: SettingsPanelProps) {
   const [showSavedToast, setShowSavedToast] = useState(false);
 
   // Range and annual report date states
-  const [reportStart, setReportStart] = useState(`${year}-01-01`);
-  const [reportEnd, setReportEnd] = useState(`${year}-12-31`);
+  // Reports start at the first recorded day by default; older months are settled outside the app.
+  const recordingStart = monthInputs.attendanceConfig.startDate;
+  const [reportStart, setReportStart] = useState(recordingStart);
+  const [reportEnd, setReportEnd] = useState(() => new Date().toISOString().slice(0, 10));
+  const rangeFrom = reportStart < recordingStart ? recordingStart : reportStart;
   const [reportLang, setReportLang] = useState<ReportLang>('ar');
 
   // Local state to store monthly overrides for the year
@@ -354,7 +357,7 @@ export default function SettingsPanel({ isOpen, onClose }: SettingsPanelProps) {
                   <div className="flex gap-3">
                     <button
                       type="button"
-                      onClick={() => exportRangeToCSV(reportStart, reportEnd, (y, m) => computeMonth(y, m, monthInputs), payments, reportLang)}
+                      onClick={() => exportRangeToCSV(rangeFrom, reportEnd, (y, m) => computeMonth(y, m, monthInputs), payments, reportLang)}
                       className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-750 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold transition-all shadow-sm"
                     >
                       <Download className="w-3.5 h-3.5" />
@@ -362,7 +365,7 @@ export default function SettingsPanel({ isOpen, onClose }: SettingsPanelProps) {
                     </button>
                     <button
                       type="button"
-                      onClick={() => exportRangeToPDF(reportStart, reportEnd, (y, m) => computeMonth(y, m, monthInputs), payments, reportLang)}
+                      onClick={() => exportRangeToPDF(rangeFrom, reportEnd, (y, m) => computeMonth(y, m, monthInputs), payments, reportLang)}
                       className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/30 dark:hover:bg-indigo-900/30 text-indigo-650 dark:text-indigo-400 rounded-xl text-xs font-bold transition-all border border-indigo-100 dark:border-indigo-900/30 shadow-sm"
                     >
                       <FileText className="w-3.5 h-3.5" />

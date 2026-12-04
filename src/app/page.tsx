@@ -3,22 +3,21 @@
 
 import React, { useState, useEffect } from 'react';
 import { useSalary } from '../context/SalaryContext';
-import MetricCards from '../components/MetricCards';
+import MonthSummary from '../components/MonthSummary';
 import SettingsPanel from '../components/SettingsPanel';
 import AuthScreen from '../components/AuthScreen';
 import PaymentsLog from '../components/PaymentsLog';
 import IncomeDashboard from '../components/income/IncomeDashboard';
-import { Settings as SettingsIcon, Sun, Moon, CalendarDays, Plus, HelpCircle, HardDrive, Download, LogOut, FileText, TrendingUp, Layers } from 'lucide-react';
+import { Settings as SettingsIcon, Sun, Moon, CalendarDays, Plus, HelpCircle, HardDrive, Download, LogOut, FileText, TrendingUp, Layers, ChevronLeft, ChevronRight } from 'lucide-react';
 import AttendancePanel from '../components/AttendancePanel';
 import AttendanceDayModal from '../components/AttendanceDayModal';
 import { dayBreakdownsForMonth } from '../utils/monthCalculator';
-import { ExceptionEvent } from '../types/salary';
 import { exportMonthToCSV } from '../utils/csvExporter';
 import { exportMonthToPDF } from '../utils/pdfExporter';
 import { ReportLang } from '../utils/translations';
 
 export default function Home() {
-  const { year, month, setMonthYear, settings, calculationResult, isInitialized, user, logout, cumulativeBalance, cumulativeTotalEarned, cumulativeTotalPaid, attendanceConfig, attendanceRecords } = useSalary();
+  const { year, month, setMonthYear, settings, calculationResult, isInitialized, user, logout, cumulativeBalance, cumulativeTotalEarned, cumulativeTotalPaid, attendanceConfig, isDataLoaded } = useSalary();
   const [activeTab, setActiveTabState] = useState<'salary' | 'income'>('salary');
 
   useEffect(() => {
@@ -48,12 +47,11 @@ export default function Home() {
   };
 
   const handleExportPDF = () => {
-    const dayBreakdowns = dayBreakdownsForMonth(calculationResult);
-    // Attendance notes are shown in the PDF notes column like the old exception notes.
-    const notes: ExceptionEvent[] = attendanceRecords
-      .filter((r) => r.note)
-      .map((r) => ({ id: r.id, date: r.date, type: 'delay', note: r.note }));
-    exportMonthToPDF(year, month, months[month], settings, calculationResult, dayBreakdowns, notes, exportLang, cumulativeBalance, cumulativeTotalEarned, cumulativeTotalPaid);
+    exportMonthToPDF(year, month, calculationResult, attendanceConfig, exportLang, {
+      earned: cumulativeTotalEarned,
+      paid: cumulativeTotalPaid,
+      balance: cumulativeBalance,
+    }, settings.multiplierWeekdaySat);
   };
 
   // Load and apply theme (Defaulting to light mode)
@@ -85,6 +83,11 @@ export default function Home() {
     setMonthYear(Number(e.target.value), month);
   };
 
+  const shiftMonth = (delta: number) => {
+    const d = new Date(year, month + delta, 1);
+    setMonthYear(d.getFullYear(), d.getMonth());
+  };
+
   // Open exception modal for today
   const handleQuickLog = () => {
     const today = new Date();
@@ -97,9 +100,12 @@ export default function Home() {
 
   const months = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
 
-  const years = [2025, 2026, 2027];
+  // From the first year with data to next year, always including the selected year.
+  const firstYear = Math.min(2025, year);
+  const lastYear = Math.max(new Date().getFullYear() + 1, year);
+  const years = Array.from({ length: lastYear - firstYear + 1 }, (_, i) => firstYear + i);
 
-  if (!isInitialized) {
+  if (!isInitialized || (user && !isDataLoaded)) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-slate-50 dark:bg-slate-950">
         <div className="w-10 h-10 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
@@ -210,132 +216,80 @@ export default function Home() {
           <IncomeDashboard />
         ) : (
           <>
-            {/* Sub-Header: Month/Year selector and Quick Actions for Salary */}
-            <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800/80 rounded-2xl p-3 sm:p-4 shadow-sm min-w-0">
-              <div className="flex flex-col gap-3 min-w-0">
-                {/* Row 1: Selectors + Quick Log */}
-                <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
-                  <div className="flex flex-col">
-                    <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 mb-1">الشهر</span>
-                    <select
-                      value={month}
-                      onChange={handleMonthChange}
-                      className="px-2 sm:px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-transparent text-slate-800 dark:text-slate-100 font-bold text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                    >
-                      {months.map((mName, idx) => (
-                        <option key={idx} value={idx} className="dark:bg-slate-900">{mName}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="flex flex-col">
-                    <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 mb-1">السنة</span>
-                    <select
-                      value={year}
-                      onChange={handleYearChange}
-                      className="px-2 sm:px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-transparent text-slate-800 dark:text-slate-100 font-bold text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                    >
-                      {years.map((y) => (
-                        <option key={y} value={y} className="dark:bg-slate-900">{y}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="flex-1" />
-
-                  {/* Quick Log — always visible */}
-                  <button
-                    onClick={handleQuickLog}
-                    type="button"
-                    className="flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 sm:py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-md shadow-indigo-500/10 transition-all whitespace-nowrap flex-1 sm:flex-initial"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span className="hidden sm:inline">سجّل دوام اليوم</span>
-                    <span className="sm:hidden">دوام اليوم</span>
-                  </button>
-                </div>
-
-                {/* Row 2: Language + Export buttons */}
-                <div className="flex items-center gap-2 flex-wrap">
-                  <select
-                    value={exportLang}
-                    onChange={(e) => setExportLang(e.target.value as ReportLang)}
-                    className="px-2 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-transparent text-slate-700 dark:text-slate-200 text-xs font-bold focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                  >
-                    <option value="ar" className="text-slate-900 dark:bg-slate-900">AR</option>
-                    <option value="en" className="text-slate-900 dark:bg-slate-900">EN</option>
-                    <option value="tr" className="text-slate-900 dark:bg-slate-900">TR</option>
-                  </select>
-
-                  <button
-                    onClick={handleExportCSV}
-                    type="button"
-                    className="flex items-center gap-1.5 px-3 py-1.5 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-all"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">تصدير CSV</span>
-                    <span className="sm:hidden">CSV</span>
-                  </button>
-
-                  <button
-                    onClick={handleExportPDF}
-                    type="button"
-                    className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-all"
-                  >
-                    <FileText className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">تصدير PDF</span>
-                    <span className="sm:hidden">PDF</span>
-                  </button>
-                </div>
+            {/* Top bar: month, quick log and exports */}
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="flex items-center gap-1 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800/80 rounded-xl p-1 shadow-sm">
+                <button onClick={() => shiftMonth(-1)} type="button" title="الشهر السابق" className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+                <select value={month} onChange={handleMonthChange} aria-label="الشهر"
+                  className="px-1 py-1 bg-transparent text-slate-800 dark:text-slate-100 font-bold text-sm focus:outline-none">
+                  {months.map((mName, idx) => (
+                    <option key={idx} value={idx} className="dark:bg-slate-900">{mName}</option>
+                  ))}
+                </select>
+                <span className="text-slate-300">/</span>
+                <select value={year} onChange={handleYearChange} aria-label="السنة"
+                  className="px-1 py-1 bg-transparent text-slate-800 dark:text-slate-100 font-bold text-sm focus:outline-none">
+                  {years.map((y) => (
+                    <option key={y} value={y} className="dark:bg-slate-900">{y}</option>
+                  ))}
+                </select>
+                <button onClick={() => shiftMonth(1)} type="button" title="الشهر الجاي" className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
               </div>
+
+              <div className="flex-1" />
+
+              <select
+                value={exportLang}
+                onChange={(e) => setExportLang(e.target.value as ReportLang)}
+                aria-label="لغة التقرير"
+                className="px-2 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-bold focus:outline-none"
+              >
+                <option value="ar">AR</option>
+                <option value="en">EN</option>
+                <option value="tr">TR</option>
+              </select>
+              <button onClick={handleExportCSV} type="button"
+                className="flex items-center gap-1.5 px-3 py-2 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                <Download className="w-3.5 h-3.5" /> CSV
+              </button>
+              <button onClick={handleExportPDF} type="button"
+                className="flex items-center gap-1.5 px-3 py-2 bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 text-white rounded-xl text-xs font-bold">
+                <FileText className="w-3.5 h-3.5" /> PDF
+              </button>
+              <button onClick={handleQuickLog} type="button"
+                className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-md shadow-indigo-500/10 whitespace-nowrap">
+                <Plus className="w-4 h-4" /> سجّل اليوم
+              </button>
             </div>
 
-            {/* 1. Summary Metrics Dashboard */}
-            <section aria-label="Statistics Summary" className="w-full min-w-0">
-              <MetricCards />
-            </section>
+            <MonthSummary />
 
-            {/* 2. Interactive Calendar and Weekly Equalization Panel */}
-            <section aria-label="Monthly calendar and breakdowns" className="w-full min-w-0">
-              <AttendancePanel onSelectDate={setSelectedDate} />
-            </section>
+            <AttendancePanel onSelectDate={setSelectedDate} />
 
-            {/* 3. Payments Registry Log */}
             <section aria-label="Payments received log" className="w-full min-w-0">
               <PaymentsLog />
             </section>
 
-            {/* 4. Turkish Labor Law Reference Guide */}
-            <section aria-label="Labor Law references" className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800/80 rounded-2xl p-6 shadow-sm">
-              <h2 className="text-sm font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2 mb-4">
-                <HelpCircle className="w-5 h-5 text-indigo-500" />
-                دليل قواعد الاحتساب وقانون العمل التركي
-              </h2>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                <div className="space-y-2">
-                  <h3 className="font-bold text-slate-700 dark:text-slate-300">⏱️ أجرة الساعة</h3>
-                  <p>
-                    أجرة الساعة = الراتب ÷ <strong>225</strong>. المستحق عن الشهر = مجموع ساعات الشهر × أجرة الساعة، متل كشف المعمل.
-                    يوم الأحد والعطلة الرسمية والإجازة المدفوعة كل واحد <strong>{attendanceConfig.paidDayHours} ساعة</strong> (الراتب ÷ 30).
-                  </p>
-                </div>
-                <div className="space-y-2">
-                  <h3 className="font-bold text-slate-700 dark:text-slate-300">📅 الأسبوع والأحد</h3>
-                  <p>
-                    الأسبوع من الاثنين للأحد. {attendanceConfig.sundayRule === 'factory'
-                      ? <>إذا وصل <strong>{attendanceConfig.weeklyHours} ساعة</strong> (مع السبت والمسائي) بينحسبلك الأحد، وإذا نقص بيروح الأحد.</>
-                      : <>الأحد بينحسب إلا إذا في غياب يوم كامل بدون عذر.</>}
-                  </p>
-                </div>
-                <div className="space-y-2">
-                  <h3 className="font-bold text-slate-700 dark:text-slate-300">⚖️ الإضافي</h3>
-                  <p>
-                    كل ساعة فوق {attendanceConfig.weeklyHours} بالأسبوع بتنحسب × {settings.multiplierWeekdaySat}. المسائي اللي ساعتين أو أكتر بينخصم منه
-                    {' '}{attendanceConfig.eveningMealMinutes} دقيقة أكل. عشية العطلة الدوام لـ{attendanceConfig.halfDayEnd}.
-                  </p>
-                </div>
-              </div>
-            </section>
+            <details className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800/80 rounded-2xl px-5 py-3 shadow-sm text-xs text-slate-500 dark:text-slate-400">
+              <summary className="cursor-pointer font-bold text-slate-700 dark:text-slate-200 flex items-center gap-2">
+                <HelpCircle className="w-4 h-4 text-indigo-500" /> كيف بينحسب الراتب؟
+              </summary>
+              <ul className="mt-3 space-y-1.5 leading-relaxed list-disc pr-5">
+                <li>المستحق = مجموع الساعات × أجرة الساعة (الراتب ÷ 225).</li>
+                <li>
+                  {attendanceConfig.sundayRule === 'factory'
+                    ? `الأحد ${attendanceConfig.paidDayHours} ساعة، بينحسب بس إذا الأسبوع (إثنين لأحد) وصل ${attendanceConfig.weeklyHours} ساعة.`
+                    : `الأحد ${attendanceConfig.paidDayHours} ساعة، بينحسب إلا إذا في غياب يوم كامل بدون عذر.`}
+                </li>
+                <li>كل ساعة فوق {attendanceConfig.weeklyHours} بالأسبوع إلها زيادة × {settings.multiplierWeekdaySat}.</li>
+                <li>العطلة الرسمية والإجازة المدفوعة {attendanceConfig.paidDayHours} ساعة، وعشية العيد الدوام لـ{attendanceConfig.halfDayEnd}.</li>
+                <li>المسائي ساعتين أو أكتر بينخصم منه {attendanceConfig.eveningMealMinutes} دقيقة أكل.</li>
+              </ul>
+            </details>
           </>
         )}
 
