@@ -4,7 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { useSalary } from '../context/SalaryContext';
 import { AttendanceRecord, AttendanceStatus } from '../types/attendance';
 import { buildHolidayMap, computeDay, toDateStr } from '../utils/attendanceCalculator';
-import { X, Clock, Check, RotateCcw, AlertTriangle } from 'lucide-react';
+import { X, Clock, Check, RotateCcw } from 'lucide-react';
 
 interface Props {
   dateStr: string | null;
@@ -212,11 +212,6 @@ function DayForm({ dateStr, onClose }: { dateStr: string; onClose: () => void })
               )}
               {preview.lateMinutes > 0 && <div className="text-amber-600">تأخير {preview.lateMinutes} د عن بداية الدوام</div>}
               {preview.earlyLeaveMinutes > 0 && <div className="text-amber-600">خروج بكير {preview.earlyLeaveMinutes} د</div>}
-              {preview.overDailyLimit && (
-                <div className="flex items-center gap-1 text-rose-600 font-bold">
-                  <AlertTriangle className="w-3.5 h-3.5" /> أكتر من {attendanceConfig.dailyLimitHours} ساعة شغل باليوم (الحد القانوني)
-                </div>
-              )}
             </>
           ) : status === 'absent' ? (
             <div className="text-rose-600 font-bold">غياب: 0 ساعة، وبينقص {fmtHours(plain.scheduledHours)} من الأسبوع</div>

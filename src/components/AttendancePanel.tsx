@@ -4,7 +4,6 @@ import React from 'react';
 import { useSalary } from '../context/SalaryContext';
 import { AttendanceDayResult, AttendanceWeekResult } from '../types/attendance';
 import { fmtHours } from './AttendanceDayModal';
-import { AlertTriangle } from 'lucide-react';
 
 interface Props {
   onSelectDate: (dateStr: string) => void;
@@ -117,7 +116,6 @@ function WeekCard({ week, monthPrefix, onSelectDate }: { week: AttendanceWeekRes
                   {d.record?.note && <span className="text-slate-400 font-normal"> · {d.record.note}</span>}
                 </span>
                 <span className={`text-left font-bold ${hoursCls}`} dir="ltr">
-                  {d.overDailyLimit && <AlertTriangle className="inline w-3 h-3 text-rose-500 mr-1" />}
                   {hours}
                 </span>
               </button>
