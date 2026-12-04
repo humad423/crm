@@ -175,3 +175,15 @@ test('a week that has not ended is pending', () => {
 test('weeks of a month include the partial first and last weeks', () => {
   assert.deepEqual(weekMondaysForMonth(2026, 8), ['2026-08-31', '2026-09-07', '2026-09-14', '2026-09-21', '2026-09-28']);
 });
+
+test('breaks typed by hand replace the automatic evening meal', () => {
+  // Saturday 12:00–19:00: 2 h after 17:00 would normally lose 30 min for the meal (5.25 h).
+  assert.equal(day({ id: 'z', date: '2026-09-26', status: 'work', clockIn: '12:00', clockOut: '19:00' }).workedHours, 5.25);
+  const short = day({ id: 'a', date: '2026-09-26', status: 'work', clockIn: '12:00', clockOut: '19:00', breakMinutes: 45 });
+  const manual = day({ id: 'b', date: '2026-09-26', status: 'work', clockIn: '12:00', clockOut: '19:00', breakMinutes: 75 });
+  assert.equal(manual.eveningMealMinutes, 0);
+  assert.equal(manual.workedHours, 5.75); // 7 h − 75 min, nothing more
+  assert.equal(short.workedHours, 6.25); // only the typed 45 min
+  const none = day({ id: 'c', date: '2026-09-26', status: 'work', clockIn: '12:00', clockOut: '19:00', breakMinutes: 0 });
+  assert.equal(none.workedHours, 7);
+});

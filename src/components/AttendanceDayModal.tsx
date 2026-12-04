@@ -165,13 +165,14 @@ function DayForm({ dateStr, onClose }: { dateStr: string; onClose: () => void })
             </div>
             <p className="text-[10px] text-slate-400 leading-relaxed">
               المسائي بيدخل بنفس الخروج: إذا طلعت 21:30 اكتب 21:30. اللي بعد {plain.template.end} بينحسب مسائي، وإذا كان{' '}
-              {fmtHours(attendanceConfig.eveningMealThresholdMinutes / 60)} أو أكتر بينخصم منه {attendanceConfig.eveningMealMinutes} د أكل.
+              {fmtHours(attendanceConfig.eveningMealThresholdMinutes / 60)} أو أكتر بينخصم منه {attendanceConfig.eveningMealMinutes} د أكل،
+              إلا إذا كتبت الاستراحة بإيدك: وقتها بينخصم بس الرقم اللي كتبته.
               {overnight && <b className="text-indigo-600"> الخروج قبل الدخول: يعني لتاني يوم الصبح.</b>}
             </p>
 
             <label className="block space-y-1">
               <span className="text-[11px] font-bold text-slate-500">
-                الاستراحة بالدقائق <span className="font-normal text-slate-400">(فاضي = حسب الجدول)</span>
+                الاستراحة بالدقائق <span className="font-normal text-slate-400">(فاضي = حسب الجدول + أكل المسائي · اكتب 0 إذا ما استرحت)</span>
               </span>
               <input
                 type="number"
@@ -179,7 +180,7 @@ function DayForm({ dateStr, onClose }: { dateStr: string; onClose: () => void })
                 max={600}
                 dir="ltr"
                 value={breakOverride}
-                placeholder={`${preview.breakMinutes}`}
+                placeholder={`${preview.breakMinutes + preview.eveningMealMinutes}`}
                 onChange={(e) => setBreakOverride(e.target.value)}
                 className={inputCls}
               />
@@ -196,7 +197,10 @@ function DayForm({ dateStr, onClose }: { dateStr: string; onClose: () => void })
         <div className="mt-5 p-3 rounded-2xl bg-indigo-50/60 dark:bg-indigo-950/20 border border-indigo-100 dark:border-indigo-900/30 text-xs space-y-1.5">
           {status === 'work' ? (
             <>
-              <div className="flex justify-between"><span>الاستراحات المخصومة</span><b dir="ltr">{preview.breakMinutes}د</b></div>
+              <div className="flex justify-between">
+                <span>الاستراحات المخصومة{breakOverride !== '' ? ' (اللي كتبتها)' : ''}</span>
+                <b dir="ltr">{preview.breakMinutes + preview.eveningMealMinutes}د</b>
+              </div>
               {preview.eveningHours > 0 && (
                 <div className="flex justify-between">
                   <span>منها مسائي {preview.eveningMealMinutes > 0 && `(بعد خصم ${preview.eveningMealMinutes} د أكل)`}</span>

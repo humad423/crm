@@ -257,16 +257,15 @@ export function computeDay(
   let meal = 0;
   if (inMin !== undefined && outMin !== undefined) {
     const shift = span(inMin, outMin);
-    breakMinutes =
-      effective.breakMinutes !== undefined && effective.breakMinutes !== null
-        ? effective.breakMinutes
-        : breakMinutesInside(template, inMin, outMin);
+    // Breaks typed in by hand are the whole deduction for the day: no evening meal is added on top.
+    const manualBreak = effective.breakMinutes !== undefined && effective.breakMinutes !== null;
+    breakMinutes = manualBreak ? effective.breakMinutes! : breakMinutesInside(template, inMin, outMin);
     const tEnd = timeToMinutes(template.end);
     if (tEnd !== undefined) {
       // Evening = time after the normal end of the day (also on the next morning after midnight).
       const eveningStart = tEnd < inMin - 360 ? tEnd + 1440 : tEnd;
       eveningGross = overlap(shift, [eveningStart, shift[1] + 1440]);
-      if (eveningGross > 0 && eveningGross >= config.eveningMealThresholdMinutes) meal = config.eveningMealMinutes;
+      if (!manualBreak && eveningGross > 0 && eveningGross >= config.eveningMealThresholdMinutes) meal = config.eveningMealMinutes;
     }
     workedMinutes = Math.max(0, shift[1] - shift[0] - breakMinutes - meal);
   }
