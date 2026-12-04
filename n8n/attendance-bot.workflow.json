@@ -1,0 +1,45 @@
+{
+  "name": "بوت الدوام - تليجرام",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": ["message", "callback_query"],
+        "additionalFields": {}
+      },
+      "id": "7c1f3a52-1b6e-4d0a-9a7e-3f2d8e6b1a01",
+      "name": "رسالة تليجرام",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0],
+      "webhookId": "b3e9d0c4-5f7a-4c21-8e6d-2a9f1c7b4e02"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://opbahitntekzogdrdhcc.supabase.co/functions/v1/attendance-bot",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "4a8d2e71-9c3b-4f60-b1d5-6e0a7f9c2b03",
+      "name": "بوت الدوام (Supabase)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [260, 0]
+    }
+  ],
+  "connections": {
+    "رسالة تليجرام": {
+      "main": [[{ "node": "بوت الدوام (Supabase)", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
