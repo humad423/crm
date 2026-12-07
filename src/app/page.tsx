@@ -16,7 +16,7 @@ import { exportMonthToPDF } from '../utils/pdfExporter';
 import { ReportLang } from '../utils/translations';
 
 export default function Home() {
-  const { year, month, setMonthYear, settings, calculationResult, isInitialized, user, logout, cumulativeBalance, cumulativeTotalEarned, cumulativeTotalPaid, attendanceConfig, isDataLoaded } = useSalary();
+  const { year, month, setMonthYear, settings, calculationResult, isInitialized, user, logout, cumulativeBalance, attendanceConfig, isDataLoaded } = useSalary();
   const [activeTab, setActiveTabState] = useState<'salary' | 'income'>('salary');
 
   useEffect(() => {
@@ -45,11 +45,7 @@ export default function Home() {
   };
 
   const handleExportPDF = () => {
-    exportMonthToPDF(year, month, calculationResult, attendanceConfig, exportLang, {
-      earned: cumulativeTotalEarned,
-      paid: cumulativeTotalPaid,
-      balance: cumulativeBalance,
-    }, settings.multiplierWeekdaySat);
+    exportMonthToPDF(year, month, calculationResult, attendanceConfig, exportLang);
   };
 
   // Load and apply theme (Defaulting to light mode)

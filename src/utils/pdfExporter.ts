@@ -31,6 +31,7 @@ function css(isRtl: boolean) {
     .ok { color: #059669; font-weight: 700; }
     .bad { color: #dc2626; font-weight: 700; }
     .num { direction: ltr; unicode-bidi: isolate; }
+    .summary { page-break-inside: avoid; margin-top: 6px; }
     .rules { margin-top: 14px; padding-top: 8px; border-top: 1px solid #e2e8f0; color: #64748b; font-size: 9.5px; }
     tr { page-break-inside: avoid; }
   `;
@@ -81,43 +82,19 @@ function paymentsTable(L: Labels, list: Payment[], isRtl: boolean) {
 
 // ── Monthly statement ─────────────────────────────────────────────────────────
 
-/** One month on (about) one A4 page: summary, weeks, days and payments. */
+/** One month: the days, then a short summary of hours, overtime and pay at the bottom. */
 export function exportMonthToPDF(
   year: number,
   month: number,
   result: MonthlyCalculationResult,
   config: AttendanceConfig,
-  lang: ReportLang = 'ar',
-  overall: { earned: number; paid: number; balance: number },
-  multiplier = 1.5
+  lang: ReportLang = 'ar'
 ) {
   const att = result.attendance;
   if (!att) return;
   const L = LABELS[lang];
-  const isRtl = lang === 'ar';
-  const bal = balanceText(L, overall.balance);
   const holidayHours = att.holidayPayHours + att.leavePayHours;
   const m = att.overtimeMultiplier;
-
-  // Weeks
-  const weekRows = att.weeks
-    .map((w) => {
-      const ownSunday = w.sunday.startsWith(att.monthPrefix);
-      let sunday = L.pending;
-      let cls = 'muted';
-      if (!ownSunday) sunday = L.nextMonth;
-      else if (w.sundayPaid) [sunday, cls] = [`${L.sundayPaid} +${num(w.sundayPayHours)}`, 'ok'];
-      else if (w.sundayLost) [sunday, cls] = [L.sundayLost, 'bad'];
-      else if (!w.pending) sunday = L.before;
-      const full = w.weekHours + 0.001 >= w.targetHours;
-      return `<tr>
-        <td class="num">${w.label}</td>
-        <td class="num ${full ? 'ok' : w.pending ? '' : 'bad'}">${num(w.weekHours)} / ${w.targetHours}</td>
-        <td class="${cls}">${sunday}</td>
-        <td class="num ok">${w.overtimeHours > 0 && ownSunday ? `${num(w.overtimeHours)} × ${m} = ${num(w.overtimePayHours)}` : '-'}</td>
-      </tr>`;
-    })
-    .join('');
 
   // Days of the month
   const dayRows = att.weeks
@@ -163,30 +140,7 @@ export function exportMonthToPDF(
       <div class="muted">${L.exported}: <span class="num">${fmtDate(new Date().toISOString().slice(0, 10))}</span></div>
     </div>
 
-    <div class="cards">
-      <div class="card main"><div class="l">${L.due}</div><div class="v num">${money(att.pay)}</div></div>
-      <div class="card"><div class="l">${L.paidHours}</div><div class="v num">${num(att.payHours)}</div></div>
-      <div class="card"><div class="l">${L.hourly}</div><div class="v num">${att.hourlyWage.toFixed(2)}</div></div>
-      <div class="card"><div class="l">${L.receivedMonth}</div><div class="v num">${money(result.totalPaymentsReceived)}</div></div>
-      <div class="card"><div class="l">${L.balance}</div><div class="v num" style="color:${bal.color}">${bal.text}</div></div>
-    </div>
-    <div class="breakdown">
-      ${L.normalHours} <b class="num">${num(att.regularHours)}</b>
-      + ${L.sundays} <b class="num">${att.sundaysPaid} × ${config.paidDayHours}</b>
-      + ${L.overtime} <b class="num">${num(att.overtimeHours)} × ${m} = ${num(att.overtimePayHours)}</b>
-      ${holidayHours > 0 ? `+ ${L.holidays} <b class="num">${num(holidayHours)}</b>` : ''}
-      = <b class="num">${num(att.payHours)}</b>
-      ${att.sundaysLost > 0 ? ` · <span class="bad">${L.sundayLost}: ${att.sundaysLost} ${L.sundays}</span>` : ''}
-    </div>
-
-    <h2>${L.weeks}</h2>
-    <table>
-      <thead><tr><th>${L.week}</th><th>${L.weekHours}</th><th>${L.sunday}</th><th>${L.overtime} (× ${m})</th></tr></thead>
-      <tbody>${weekRows}</tbody>
-    </table>
-
-    <h2>${L.days}</h2>
-    <table>
+    <table style="margin-top:10px">
       <thead><tr>
         <th style="width:13%">${L.date}</th><th style="width:13%">${L.day}</th>
         <th style="width:10%">${L.clockIn}</th><th style="width:10%">${L.clockOut}</th>
@@ -195,9 +149,21 @@ export function exportMonthToPDF(
       <tbody>${dayRows}</tbody>
     </table>
 
-    ${result.currentMonthPayments.length > 0 ? `<h2>${L.payments}</h2>${paymentsTable(L, result.currentMonthPayments, isRtl)}` : ''}
-
-    <div class="rules">${L.rules(config.paidDayHours, config.weeklyHours, multiplier)}</div>
+    <div class="summary">
+      <h2>${L.summary}</h2>
+      <div class="cards">
+        <div class="card"><div class="l">${L.normalHours}</div><div class="v num">${num(att.regularHours)}</div></div>
+        <div class="card"><div class="l">${L.sundays} (${att.sundaysPaid} × ${config.paidDayHours})</div><div class="v num">${num(att.sundayPayHours)}</div></div>
+        <div class="card"><div class="l">${L.overtime} (<span class="num">${num(att.overtimeHours)} × ${m}</span>)</div><div class="v num">${num(att.overtimePayHours)}</div></div>
+        ${holidayHours > 0 ? `<div class="card"><div class="l">${L.holidays}</div><div class="v num">${num(holidayHours)}</div></div>` : ''}
+        <div class="card"><div class="l">${L.paidHours}</div><div class="v num">${num(att.payHours)}</div></div>
+        <div class="card main"><div class="l">${L.due}</div><div class="v num">${money(att.pay)}</div></div>
+      </div>
+      <div class="breakdown">
+        <span class="num">${num(att.payHours)} × ${att.hourlyWage.toFixed(2)} = ${money(att.pay)}</span>
+        ${att.sundaysLost > 0 ? ` · <span class="bad">${L.sundayLost}: ${att.sundaysLost} ${L.sundays}</span>` : ''}
+      </div>
+    </div>
   `;
 
   printHtml(`${L.title} - ${monthLabel}`, lang, body);
