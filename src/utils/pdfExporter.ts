@@ -82,7 +82,7 @@ function paymentsTable(L: Labels, list: Payment[], isRtl: boolean) {
 
 // ── Monthly statement ─────────────────────────────────────────────────────────
 
-/** One month: the days, then a short summary of hours, overtime and pay at the bottom. */
+/** One month: the days, then the paid hours and the pay at the bottom. */
 export function exportMonthToPDF(
   year: number,
   month: number,
@@ -93,7 +93,6 @@ export function exportMonthToPDF(
   const att = result.attendance;
   if (!att) return;
   const L = LABELS[lang];
-  const holidayHours = att.holidayPayHours + att.leavePayHours;
   const m = att.overtimeMultiplier;
 
   // Days of the month
@@ -152,16 +151,8 @@ export function exportMonthToPDF(
     <div class="summary">
       <h2>${L.summary}</h2>
       <div class="cards">
-        <div class="card"><div class="l">${L.normalHours}</div><div class="v num">${num(att.regularHours)}</div></div>
-        <div class="card"><div class="l">${L.sundays} (${att.sundaysPaid} × ${config.paidDayHours})</div><div class="v num">${num(att.sundayPayHours)}</div></div>
-        <div class="card"><div class="l">${L.overtime} (<span class="num">${num(att.overtimeHours)} × ${m}</span>)</div><div class="v num">${num(att.overtimePayHours)}</div></div>
-        ${holidayHours > 0 ? `<div class="card"><div class="l">${L.holidays}</div><div class="v num">${num(holidayHours)}</div></div>` : ''}
         <div class="card"><div class="l">${L.paidHours}</div><div class="v num">${num(att.payHours)}</div></div>
         <div class="card main"><div class="l">${L.due}</div><div class="v num">${money(att.pay)}</div></div>
-      </div>
-      <div class="breakdown">
-        <span class="num">${num(att.payHours)} × ${att.hourlyWage.toFixed(2)} = ${money(att.pay)}</span>
-        ${att.sundaysLost > 0 ? ` · <span class="bad">${L.sundayLost}: ${att.sundaysLost} ${L.sundays}</span>` : ''}
       </div>
     </div>
   `;
